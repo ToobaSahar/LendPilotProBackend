@@ -1,0 +1,433 @@
+import express, { Request, Response } from 'express';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { storeCommercialLoanResults } from '../utils/storeCommercialLoanResults';
+import { calculateLeadStatus } from '../utils/calculateLeadStatus';
+
+const router = express.Router();
+
+// Service role client for database operations (bypasses RLS)
+let supabaseService: SupabaseClient | null = null;
+try {
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    supabaseService = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  }
+} catch (err: any) {
+  console.warn('⚠️ Failed to initialize Supabase service client:', err.message);
+  supabaseService = null;
+}
+
+/**
+ * POST /api/commercial
+ * Search for commercial finance options via Brickflow API
+ */
+router.post('/', async (req: Request, res: Response) => {
+  try {
+    // Extract form fields
+    const {
+      ExternalRequestRef,
+      ExternalSearchRef,
+      PropertyLocation,
+      CurrentValue,
+      OwnOrPurchase,
+      OriginalPurchaseDate,
+      CurrentPropertyType,
+      BorrowingEntityType,
+      GrossMonthlyRentalIncome,
+      PurchaseCosts,
+      MortgageInterestType,
+      LoanRepaymentType,
+      FixedRateTerm,
+      LoanCompletionType,
+      TimeLeftOnLease,
+      MortgageTerm,
+      NetLoanRequired,
+      MaxLoanRequired,
+      // Additional fields for storage
+      FirstName,
+      LastName,
+      Email,
+      Contact,
+      ProjectName,
+      HasPropertyDeal,            // string - new project readiness field
+      TargetTimeframe,            // string - new project readiness field
+      UserId = null  // User ID from logged in user (optional, defaults to null)
+    } = req.body;
+
+    // Helper functions for type conversion
+    const toDecimal = (value: any): number => {
+      if (value === null || value === undefined || value === '') return 0;
+      const cleaned = value.toString().replace(/,/g, '').replace(/£/g, '').trim();
+      if (cleaned === '' || cleaned === '0') return 0;
+      const parsed = parseFloat(cleaned);
+      return isNaN(parsed) ? 0 : parsed;
+    };
+
+    const toInt = (value: any): number => {
+      if (value === null || value === undefined || value === '') return 0;
+      const cleaned = value.toString().replace(/,/g, '').trim();
+      if (cleaned === '' || cleaned === '0') return 0;
+      const parsed = parseInt(cleaned, 10);
+      return isNaN(parsed) ? 0 : parsed;
+    };
+
+    const toBool = (value: any): boolean => {
+      if (value === null || value === undefined) return false;
+      if (typeof value === 'boolean') return value;
+      if (typeof value === 'string') {
+        const lower = value.toLowerCase().trim();
+        return lower === 'true' || lower === 'yes' || lower === '1';
+      }
+      return Boolean(value);
+    };
+
+    const toString = (value: any): string | null => {
+      if (value === null || value === undefined || value === '') return null;
+      const trimmed = String(value).trim();
+      return trimmed === '' ? null : trimmed;
+    };
+
+    // Get Bearer token from environment
+    const bearerToken = process.env.BRICKFLOW_API_TOKEN;
+    if (!bearerToken) {
+      console.error('❌ BRICKFLOW_API_TOKEN not configured in .env file');
+      return res.status(500).json({
+        success: false,
+        error: 'Brickflow API token not configured'
+      });
+    }
+
+    // Build request body with proper type conversions
+    const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
+    const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
+
+    const brickflowRequestBody = {
+      ExternalRequestRef: externalRequestRefValue,
+      ExternalSearchRef: externalSearchRefValue,
+      PropertyLocation: toString(PropertyLocation) || 'London',
+      CurrentValue: toDecimal(CurrentValue),
+      OwnOrPurchase: toString(OwnOrPurchase) || 'Own',
+      OriginalPurchaseDate: toString(OriginalPurchaseDate), // ISO 8601 string
+      CurrentPropertyType: toString(CurrentPropertyType) || 'Office',
+      BorrowingEntityType: toString(BorrowingEntityType) || 'Company',
+      GrossMonthlyRentalIncome: toDecimal(GrossMonthlyRentalIncome),
+      PurchaseCosts: toDecimal(PurchaseCosts),
+      MortgageInterestType: toString(MortgageInterestType) || 'Fixed',
+      LoanRepaymentType: toString(LoanRepaymentType) || 'InterestOnly',
+      FixedRateTerm: toString(FixedRateTerm) || 'FiveYear',
+      LoanCompletionType: toString(LoanCompletionType) || 'AsSoonAsPossible',
+      TimeLeftOnLease: toString(TimeLeftOnLease) || 'MoreThanThreeYears',
+      MortgageTerm: toInt(MortgageTerm),
+      NetLoanRequired: toDecimal(NetLoanRequired),
+      MaxLoanRequired: toBool(MaxLoanRequired)
+    };
+
+    console.log('📤 Calling Brickflow Commercial API with data:', JSON.stringify(brickflowRequestBody, null, 2));
+
+    // Call Brickflow API
+    const requestHeaders = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${bearerToken}`
+    };
+
+    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/commercial', {
+      method: 'PUT',
+      headers: requestHeaders,
+      body: JSON.stringify(brickflowRequestBody)
+    });
+
+    // Get response text first
+    const responseText = await brickflowResponse.text();
+    console.log('📋 Raw Brickflow API Response Text length:', responseText.length);
+    console.log('📋 Raw Brickflow API Response Text (first 500 chars):', responseText.substring(0, 500));
+    console.log('📋 Raw Brickflow API Response Text (last 500 chars):', responseText.substring(Math.max(0, responseText.length - 500)));
+
+    if (!brickflowResponse.ok) {
+      console.error('❌ Brickflow API error:', {
+        status: brickflowResponse.status,
+        statusText: brickflowResponse.statusText,
+        error: responseText
+      });
+      return res.status(brickflowResponse.status).json({
+        success: false,
+        error: `Brickflow API error: ${brickflowResponse.statusText}`,
+        details: responseText
+      });
+    }
+
+    // Parse JSON response
+    let brickflowData;
+    try {
+      brickflowData = JSON.parse(responseText);
+    } catch (parseError: any) {
+      console.error('❌ Failed to parse Brickflow API response as JSON:', parseError);
+      console.error('❌ Parse error at position:', parseError.message);
+      return res.status(500).json({
+        success: false,
+        error: 'Invalid JSON response from Brickflow API',
+        details: responseText
+      });
+    }
+
+    console.log('✅ Brickflow API response received:', {
+      hasResults: !!brickflowData.Results,
+      resultsCount: brickflowData.Results?.length || 0,
+      responseInfo: brickflowData.ResponseInfo,
+      hasResultID: !!brickflowData.ResultID,
+      hasCallBackURL: !!brickflowData.CallBackURL
+    });
+    
+    // Log the FULL response for debugging
+    console.log('📋 FULL Brickflow API Response:', JSON.stringify(brickflowData, null, 2));
+
+    // Check if response indicates async processing (has ResultID or CallBackURL but no Results)
+    if (brickflowData.ResultID || brickflowData.CallBackURL) {
+      console.warn('⚠️ API response indicates async processing. Results may be available later via callback or polling.');
+    }
+
+    // Check if Results array is missing
+    if (!brickflowData.Results || !Array.isArray(brickflowData.Results)) {
+      console.warn('⚠️ No Results array in response. This might indicate:', {
+        responseInfo: brickflowData.ResponseInfo,
+        possibleReasons: [
+          'Invalid request parameters',
+          'No matching loan options found',
+          'Async processing (check ResultID or CallBackURL)',
+          'API endpoint or method mismatch'
+        ]
+      });
+    }
+
+    // Return the response to frontend
+    res.status(200).json({
+      success: true,
+      data: brickflowData
+    });
+
+    // =====================================================
+    // Store form data in commercial_finance_applications table
+    // AND store API response in commercial_loan_searches and commercial_loan_results tables
+    // This runs AFTER response is sent - completely non-blocking and won't affect the API call
+    // =====================================================
+    // Store all needed variables locally to avoid closure issues
+    const storageData = {
+      supabaseService: supabaseService,
+      authHeader: req.headers.authorization,
+      externalRequestRefValue: externalRequestRefValue,
+      externalSearchRefValue: externalSearchRefValue,
+      PropertyLocation: PropertyLocation,
+      CurrentValue: CurrentValue,
+      OwnOrPurchase: OwnOrPurchase,
+      OriginalPurchaseDate: OriginalPurchaseDate,
+      CurrentPropertyType: CurrentPropertyType,
+      BorrowingEntityType: BorrowingEntityType,
+      GrossMonthlyRentalIncome: GrossMonthlyRentalIncome,
+      PurchaseCosts: PurchaseCosts,
+      MortgageInterestType: MortgageInterestType,
+      LoanRepaymentType: LoanRepaymentType,
+      FixedRateTerm: FixedRateTerm,
+      LoanCompletionType: LoanCompletionType,
+      TimeLeftOnLease: TimeLeftOnLease,
+      MortgageTerm: MortgageTerm,
+      NetLoanRequired: NetLoanRequired,
+      MaxLoanRequired: MaxLoanRequired,
+      // Additional fields for storage
+      FirstName: FirstName,
+      LastName: LastName,
+      Email: Email,
+      Contact: Contact,
+      ProjectName: ProjectName,
+      HasPropertyDeal: HasPropertyDeal,
+      TargetTimeframe: TargetTimeframe,
+      // API response data for storage
+      brickflowData: brickflowData
+    };
+
+    // Run storage completely asynchronously - won't block or interfere
+    setImmediate(async () => {
+      console.log('🚀 Starting data storage process for commercial finance...');
+      try {
+        if (!storageData.supabaseService) {
+          console.error('❌ Supabase service client not configured - form data will not be stored');
+          console.error('❌ Check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env file');
+          return;
+        }
+
+        console.log('✅ Supabase service client is configured');
+
+        // Extract email from form data (no user_id needed - will be linked after signup)
+        const userEmail = toString(storageData.Email);
+        
+        console.log('📧 Email extracted:', userEmail ? `"${userEmail}"` : 'MISSING');
+        
+        if (!userEmail || userEmail.trim() === '') {
+          console.error('❌ No email provided - form data will not be stored');
+          console.error('❌ Email value:', storageData.Email);
+          return;
+        }
+
+        console.log('📧 Storing form data with email:', userEmail);
+
+        // Get next search number for this user (per-user counter starting from 1)
+        let searchNumber = 1;
+        try {
+          // Count existing records for this email and add 1
+          const { count, error: countError } = await storageData.supabaseService
+            .from('commercial_finance_applications')
+            .select('*', { count: 'exact', head: true })
+            .eq('email', userEmail);
+          
+          if (countError) {
+            console.error('❌ Error counting existing searches for user:', countError);
+          } else {
+            searchNumber = (count || 0) + 1;
+            console.log('✅ Generated search number for user:', searchNumber);
+          }
+        } catch (countException: any) {
+          console.error('❌ Exception counting searches:', countException);
+        }
+
+        // Normalize OwnOrPurchase for database storage (table expects 'Own' or 'Purchasing')
+        const normalizeOwnOrPurchaseForDB = (value: any): string => {
+          if (!value) return 'Own';
+          const normalized = String(value).trim();
+          if (normalized === 'Own' || normalized.toLowerCase() === 'own' || normalized.toLowerCase() === 'already-own') return 'Own';
+          if (normalized === 'Purchasing' || normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'Purchasing';
+          return 'Own';
+        };
+
+        // Prepare form data for storage (using email, user_id will be set after signup)
+        const formData = {
+          // user_id from logged in user if provided, otherwise NULL (column is nullable)
+          user_id: UserId || null,
+          // Search number (per-user counter)
+          search_number: searchNumber,
+          // External references
+          external_request_ref: storageData.externalRequestRefValue,
+          external_search_ref: storageData.externalSearchRefValue,
+          // Contact information
+          first_name: toString(storageData.FirstName),
+          last_name: toString(storageData.LastName),
+          email: userEmail,
+          contact_phone: toString(storageData.Contact),
+          project_name: toString(storageData.ProjectName),
+          // Property details
+          property_location: toString(storageData.PropertyLocation),
+          current_value: toDecimal(storageData.CurrentValue),
+          own_or_purchase: normalizeOwnOrPurchaseForDB(storageData.OwnOrPurchase),
+          original_purchase_date: storageData.OriginalPurchaseDate 
+            ? new Date(storageData.OriginalPurchaseDate).toISOString() 
+            : null,
+          current_property_type: toString(storageData.CurrentPropertyType),
+          // Borrowing entity
+          borrowing_entity_type: toString(storageData.BorrowingEntityType),
+          // Financial details
+          gross_monthly_rental_income: toDecimal(storageData.GrossMonthlyRentalIncome),
+          purchase_costs: toDecimal(storageData.PurchaseCosts),
+          // Mortgage details
+          mortgage_interest_type: toString(storageData.MortgageInterestType),
+          loan_repayment_type: toString(storageData.LoanRepaymentType),
+          fixed_rate_term: toString(storageData.FixedRateTerm),
+          loan_completion_type: toString(storageData.LoanCompletionType),
+          time_left_on_lease: toString(storageData.TimeLeftOnLease),
+          mortgage_term: toInt(storageData.MortgageTerm),
+          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          max_loan_available: toBool(storageData.MaxLoanRequired),
+          // New project readiness fields
+          has_property_deal: toString(storageData.HasPropertyDeal),
+          target_timeframe: toString(storageData.TargetTimeframe),
+          // Lead status (calculated based on conditions)
+          lead_status: calculateLeadStatus(
+            storageData.HasPropertyDeal,
+            storageData.TargetTimeframe,
+            storageData.NetLoanRequired
+          )
+        };
+
+        // Log form data before storing (for debugging)
+        console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+        console.log('📦 Attempting to insert into commercial_finance_applications table...');
+
+        // Store in commercial_finance_applications table
+        const { data: storedRecord, error: storeError } = await storageData.supabaseService
+          .from('commercial_finance_applications')
+          .insert(formData)
+          .select()
+          .single();
+
+        if (storeError) {
+          console.error('❌ Error storing commercial finance application:');
+          console.error('❌ Error code:', storeError.code);
+          console.error('❌ Error message:', storeError.message);
+          console.error('❌ Error details:', storeError.details);
+          console.error('❌ Error hint:', storeError.hint);
+          console.error('❌ Full error object:', JSON.stringify(storeError, null, 2));
+          console.error('❌ This might be because:');
+          console.error('   1. Migration script not run (user_id is still NOT NULL)');
+          console.error('   2. Table structure mismatch');
+          console.error('   3. Missing required columns');
+        } else {
+          console.log('✅ Successfully stored commercial finance application');
+          console.log('✅ Stored record ID:', storedRecord?.id);
+          
+          // Store API response in commercial_loan_searches and commercial_loan_results tables
+          if (storageData.brickflowData) {
+            console.log('📦 Starting to store API response (loan results)...');
+            console.log('📦 Has brickflowData:', !!storageData.brickflowData);
+            console.log('📦 Results count:', storageData.brickflowData?.Results?.length || 0);
+            
+            try {
+              const storeResult = await storeCommercialLoanResults({
+                supabaseService: storageData.supabaseService,
+                userEmail: userEmail,
+                userId: UserId || null,
+                externalRequestRef: storageData.externalRequestRefValue,
+                apiResponse: storageData.brickflowData,
+                commercialFinanceId: storedRecord.id
+              });
+
+              if (storeResult.success) {
+                console.log(`✅ Successfully stored API response`);
+                console.log(`✅ Stored ${storeResult.resultsCount} loan results`);
+                console.log(`✅ Search ID: ${storeResult.searchId}`);
+              } else {
+                console.error('❌ Error storing API response:');
+                console.error('❌ Error:', storeResult.error);
+                console.error('❌ This might be because:');
+                console.error('   1. Migration script not run (user_id is still NOT NULL or email column missing)');
+                console.error('   2. Table structure mismatch');
+                console.error('   3. Missing required columns in loan tables');
+              }
+            } catch (apiStorageError: any) {
+              console.error('❌ Exception while storing API response:');
+              console.error('❌ Error:', apiStorageError);
+              console.error('❌ Stack:', apiStorageError.stack);
+            }
+          } else {
+            console.warn('⚠️ No brickflowData to store - API response was empty');
+          }
+        }
+        console.log('✅ Data storage process completed');
+      } catch (storageError: any) {
+        console.error('❌ Fatal error during form data storage:');
+        console.error('❌ Error message:', storageError.message);
+        console.error('❌ Error stack:', storageError.stack);
+        console.error('❌ Full error:', JSON.stringify(storageError, Object.getOwnPropertyNames(storageError), 2));
+      }
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in commercial route:', error);
+    
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Internal server error',
+        message: error.message || 'Internal Server Error'
+      });
+    }
+  }
+});
+
+export default router;
+
+
