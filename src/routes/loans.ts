@@ -3,7 +3,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 
 const router = express.Router();
-
+//testing purpose
 // Service role client for database operations (bypasses RLS)
 let supabaseService: SupabaseClient | null = null;
 try {
