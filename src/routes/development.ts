@@ -209,7 +209,7 @@ router.post('/search', async (req: Request, res: Response) => {
     console.log('📤 Request body string (exact):', requestBodyString);
     console.log('📤 Request details:', {
       method: 'PUT',
-      url: 'https://loansourcedemo2.ccqltd.com/api/external/v1/development',
+      url: 'https://app.brickflow.com/api/external/v1/development',
       hasBearerToken: !!bearerToken,
       bearerTokenLength: bearerToken ? bearerToken.length : 0,
       bearerTokenPreview: bearerToken ? bearerToken.substring(0, 20) + '...' : 'missing'
@@ -226,7 +226,7 @@ router.post('/search', async (req: Request, res: Response) => {
       'Authorization': requestHeaders['Authorization'].substring(0, 30) + '...'
     });
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/development', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/development', {
       method: 'PUT',
       headers: requestHeaders,
       body: requestBodyString

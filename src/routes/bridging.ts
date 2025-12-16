@@ -165,7 +165,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       'Authorization': `Bearer ${bearerToken}`
     };
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/bridgingPreconstruction', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/bridgingPreconstruction', {
       method: 'PUT',
       headers: requestHeaders,
       body: JSON.stringify(brickflowRequestBody)
@@ -592,7 +592,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       'Authorization': `Bearer ${bearerToken}`
     };
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/bridgingPurchaseOrRefinance', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/bridgingPurchaseOrRefinance', {
       method: 'PUT',
       headers: requestHeaders,
       body: JSON.stringify(brickflowRequestBody)
@@ -984,7 +984,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       'Authorization': `Bearer ${bearerToken}`
     };
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/bridgingDeveloperExit', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/bridgingDeveloperExit', {
       method: 'PUT',
       headers: requestHeaders,
       body: JSON.stringify(brickflowRequestBody)
@@ -1390,7 +1390,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
     console.log('📤 Request body string (exact):', requestBodyString);
     console.log('📤 Request details:', {
       method: 'PUT',
-      url: 'https://loansourcedemo2.ccqltd.com/api/external/v1/bridgingRefurbishment',
+      url: 'https://app.brickflow.com/api/external/v1/bridgingRefurbishment',
       hasBearerToken: !!bearerToken,
       bearerTokenLength: bearerToken ? bearerToken.length : 0,
       bearerTokenPreview: bearerToken ? bearerToken.substring(0, 20) + '...' : 'missing'
@@ -1407,7 +1407,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       'Authorization': requestHeaders['Authorization'].substring(0, 30) + '...'
     });
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/bridgingRefurbishment', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/bridgingRefurbishment', {
       method: 'PUT',
       headers: requestHeaders,
       body: requestBodyString

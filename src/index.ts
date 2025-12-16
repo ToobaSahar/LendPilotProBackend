@@ -16,7 +16,14 @@ app.use(cors({
   origin: function (origin, callback) {
     // Allow requests with no origin (like mobile apps, Postman, health checks, etc.)
     if (!origin) return callback(null, true);
-    // Allow localhost and local network IPs (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
+    
+    // Allow deployed frontend
+    const allowedOrigins = [
+      'https://main.dn2lxirkfx1iu.amplifyapp.com',
+      process.env.FRONTEND_URL
+    ].filter(Boolean);
+    
+    // Allow localhost and local network IPs for development
     if (
       origin.includes('localhost') ||
       origin.includes('127.0.0.1') ||
@@ -24,11 +31,17 @@ app.use(cors({
     ) {
       return callback(null, true);
     }
-    // In development or production, allow all origins for API access
-    // This ensures App Runner health checks and frontend requests work
-    if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'production') {
+    
+    // Check if origin is in allowed list
+    if (allowedOrigins.some(allowed => origin === allowed)) {
       return callback(null, true);
     }
+    
+    // For development, allow all origins
+    if (process.env.NODE_ENV === 'development') {
+      return callback(null, true);
+    }
+    
     callback(new Error('Not allowed by CORS'));
   },
   credentials: true

@@ -129,7 +129,7 @@ router.post('/', async (req: Request, res: Response) => {
       'Authorization': `Bearer ${bearerToken}`
     };
 
-    const brickflowResponse = await fetch('https://loansourcedemo2.ccqltd.com/api/external/v1/commercial', {
+    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/commercial', {
       method: 'PUT',
       headers: requestHeaders,
       body: JSON.stringify(brickflowRequestBody)
