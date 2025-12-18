@@ -11,6 +11,8 @@
  *           AND net_loan_required > 60000 AND net_loan_required <= 100000
  * 
  * - "cold": has_property_deal = "No, I'm still looking"
+ *           OR (has_property_deal = "Yes, I have a property / offer / project" 
+ *               AND target_timeframe = "90+ Days")
  * 
  * @param {string} hasPropertyDeal - Value from "Do you have a property/deal right now?" field
  * @param {string} targetTimeframe - Value from "What is your target time frame?" field
@@ -35,8 +37,14 @@ export function calculateLeadStatus(
   // Normalize targetTimeframe value
   const timeframe = targetTimeframe ? String(targetTimeframe).trim() : '';
 
-  // Check for "cold" status first (simplest condition)
+  // Check for "cold" status first
+  // Condition 1: has_property_deal = "No, I'm still looking"
   if (hasDealNo) {
+    return 'cold';
+  }
+  
+  // Condition 2: has_property_deal = "Yes" AND target_timeframe = "90+ Days"
+  if (hasDealYes && timeframe === '90+ Days') {
     return 'cold';
   }
 

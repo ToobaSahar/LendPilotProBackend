@@ -472,6 +472,36 @@ router.post('/search', async (req: Request, res: Response) => {
             console.log('✅ Successfully stored development finance application');
             console.log('✅ Stored record ID:', storedRecord?.id);
             
+            // Send form data to GHL webhook
+            try {
+              console.log('📤 Sending form data to GHL webhook...');
+              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/3c38edd6-67f0-4021-901a-fcad8e9f807f';
+              
+              const ghlResponse = await fetch(ghlWebhookUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(formData)
+              });
+
+              if (ghlResponse.ok) {
+                console.log('✅ Successfully sent data to GHL webhook');
+              } else {
+                const errorText = await ghlResponse.text();
+                console.error('❌ GHL webhook error:', {
+                  status: ghlResponse.status,
+                  statusText: ghlResponse.statusText,
+                  error: errorText
+                });
+              }
+            } catch (ghlError: any) {
+              console.error('❌ Exception while sending data to GHL webhook:');
+              console.error('❌ Error:', ghlError);
+              console.error('❌ Stack:', ghlError.stack);
+              // Don't throw - we don't want webhook errors to affect the main flow
+            }
+            
             // Store API response in development_loan_searches and development_loan_results tables
             if (storageData.brickflowData) {
               console.log('📦 Starting to store API response (loan results)...');
