@@ -1166,6 +1166,40 @@ router.post('/apply', async (req: Request, res: Response) => {
       console.log('✅ Loan status updated to Applied');
     }
 
+    // Send data to GHL webhook endpoint
+    const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/643e96d4-c72f-4b87-a750-07b700325737';
+    
+    try {
+      const ghlPayload = {
+        full_name: full_name || '',
+        email: email || '',
+        contact: phone || '',
+        loan_reference: loanId
+      };
+
+      console.log('📤 Sending data to GHL webhook:', ghlPayload);
+
+      const ghlResponse = await fetch(ghlWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(ghlPayload)
+      });
+
+      const ghlResponseText = await ghlResponse.text();
+      
+      if (ghlResponse.ok) {
+        console.log('✅ Data sent to GHL webhook successfully');
+      } else {
+        console.warn('⚠️ GHL webhook returned non-OK status:', ghlResponse.status, ghlResponseText);
+      }
+    } catch (ghlError: any) {
+      // Log error but don't fail the request - Supabase operations were successful
+      console.error('❌ Error sending data to GHL webhook:', ghlError.message);
+      console.error('❌ GHL webhook error details:', ghlError);
+    }
+
     res.status(200).json({
       success: true,
       message: 'Application submitted successfully'
