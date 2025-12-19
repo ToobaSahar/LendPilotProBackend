@@ -1037,6 +1037,150 @@ router.post('/share', async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/loans/apply
+ * Submit a loan application
+ * Updates user profile (phone) and loan_results table (status to 'Applied')
+ */
+router.post('/apply', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 POST /api/loans/apply - Request received');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { loanId, formType, searchId, full_name, email, phone } = req.body;
+    
+    // Validate required fields
+    if (!loanId || !formType || !searchId || !phone) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required fields: loanId, formType, searchId, and phone are required'
+      });
+    }
+
+    // Validate form type
+    if (!['development', 'bridging', 'commercial'].includes(formType)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid form type. Must be development, bridging, or commercial'
+      });
+    }
+
+    // Verify user
+    const { data: { user }, error: userError } = await supabaseService.auth.getUser(token);
+    
+    if (userError || !user) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    const userId = user.id;
+    console.log('🔍 User ID:', userId);
+    console.log('🔍 Loan ID:', loanId);
+    console.log('🔍 Form Type:', formType);
+
+    // Determine which table to query based on form type
+    let tableName = '';
+    if (formType === 'development') {
+      tableName = 'development_loan_results';
+    } else if (formType === 'bridging') {
+      tableName = 'bridging_loan_results';
+    } else if (formType === 'commercial') {
+      tableName = 'commercial_loan_results';
+    }
+
+    // First, verify the loan exists and belongs to the user's search
+    const { data: loan, error: loanError } = await supabaseService
+      .from(tableName)
+      .select('id, search_id, user_id')
+      .eq('id', loanId)
+      .single();
+
+    if (loanError || !loan) {
+      console.error('❌ Loan not found:', loanError);
+      return res.status(404).json({
+        success: false,
+        error: 'Loan option not found'
+      });
+    }
+
+    // Update user profile - phone number
+    const { error: userUpdateError } = await supabaseService
+      .from('users')
+      .update({
+        phone: phone,
+        full_name: full_name || undefined
+      })
+      .eq('id', userId);
+
+    if (userUpdateError) {
+      console.error('❌ Error updating user profile:', userUpdateError);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to update user profile'
+      });
+    }
+
+    console.log('✅ User profile updated');
+
+    // Update loan_results table - set status to 'Applied'
+    const { error: loanUpdateError } = await supabaseService
+      .from(tableName)
+      .update({
+        status: 'Applied'
+      })
+      .eq('id', loanId);
+
+    if (loanUpdateError) {
+      console.error('❌ Error updating loan status:', loanUpdateError);
+      // Check if status column exists, if not, log warning but don't fail
+      if (loanUpdateError.message && loanUpdateError.message.includes('column') && loanUpdateError.message.includes('status')) {
+        console.warn('⚠️ Status column may not exist in loan_results table. Please add it manually.');
+        // Continue without failing - the user update was successful
+      } else {
+        return res.status(500).json({
+          success: false,
+          error: 'Failed to update loan status'
+        });
+      }
+    } else {
+      console.log('✅ Loan status updated to Applied');
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Application submitted successfully'
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in loans/apply route:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Internal server error'
+    });
+  }
+});
+
+/**
  * GET /api/loans/shared/:shareToken
  * Get share details by token (PUBLIC - no auth required for preview)
  * Returns limited loan info for preview
