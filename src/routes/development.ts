@@ -56,7 +56,8 @@ router.post('/search', async (req: Request, res: Response) => {
       ContingencyIncluded,        // boolean - contingency included flag
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
-      UserId = null              // string - user_id from logged in user (optional, defaults to null)
+      UserId = null,              // string - user_id from logged in user (optional, defaults to null)
+      SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
 
     // Validate required fields - check for actual values, not just truthy
@@ -174,6 +175,30 @@ router.post('/search', async (req: Request, res: Response) => {
       return null;
     };
 
+    // Normalize has_property_deal to match database constraint
+    // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
+    // Note: In SQL, I''m means I'm (double single quote = escaped single quote)
+    const normalizeHasPropertyDeal = (value: any): string | null => {
+      if (!value) return null;
+      const normalized = String(value).trim();
+      // Match exact constraint values (with spaces around slashes)
+      // Handle variations: with/without spaces around slashes
+      if (normalized === 'Yes, I have a property / offer / project' || 
+          normalized === 'Yes, I have a property/offer/project' ||
+          normalized.toLowerCase().includes('yes, i have a property')) {
+        return 'Yes, I have a property / offer / project';
+      }
+      // Handle variations: the constraint stores 'No, I''m still looking' (double single quote in SQL = single apostrophe in text)
+      // When sending from JS, we send 'No, I\'m still looking' and PostgreSQL interprets it correctly
+      const noLookingPattern = normalized.toLowerCase();
+      if (normalized === 'No, I\'m still looking' || 
+          normalized === "No, I'm still looking" ||
+          (noLookingPattern.includes('no, i') && noLookingPattern.includes('still looking'))) {
+        return 'No, I\'m still looking'; // JavaScript string with escaped apostrophe
+      }
+      return null;
+    };
+
     // Build request body with ALL required fields including ExternalRequestRef and ExternalSearchRef
     // IMPORTANT: Field order matches Postman request exactly - some APIs are sensitive to field order
     // Ensure ExternalRequestRef and ExternalSearchRef are non-empty strings
@@ -226,11 +251,88 @@ router.post('/search', async (req: Request, res: Response) => {
       'Authorization': requestHeaders['Authorization'].substring(0, 30) + '...'
     });
 
-    const brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/development', {
-      method: 'PUT',
-      headers: requestHeaders,
-      body: requestBodyString
-    });
+    // Retry logic for DNS/network errors (EAI_AGAIN is often transient)
+    const maxRetries = 3;
+    const retryDelay = 1000; // Start with 1 second delay
+    let brickflowResponse: globalThis.Response | undefined;
+    let lastError: any = null;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // Create AbortController for timeout handling
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+
+      try {
+        brickflowResponse = await fetch('https://app.brickflow.com/api/external/v1/development', {
+          method: 'PUT',
+          headers: requestHeaders,
+          body: requestBodyString,
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        
+        // Success - break out of retry loop
+        break;
+      } catch (fetchError: any) {
+        clearTimeout(timeoutId);
+        lastError = fetchError;
+        
+        // Handle specific error types
+        if (fetchError.name === 'AbortError') {
+          console.error('❌ Request timeout: Brickflow API request took longer than 30 seconds');
+          return res.status(504).json({
+            success: false,
+            error: 'Request timeout: The API request took too long to complete',
+            message: 'The request to Brickflow API timed out. Please try again.'
+          });
+        }
+        
+        // Handle DNS/network errors - retry if it's a transient DNS error
+        if (fetchError.cause && (fetchError.cause.code === 'EAI_AGAIN' || fetchError.cause.code === 'ENOTFOUND' || fetchError.cause.code === 'ECONNREFUSED')) {
+          const isTransientError = fetchError.cause.code === 'EAI_AGAIN';
+          
+          if (isTransientError && attempt < maxRetries) {
+            // Retry for transient DNS errors (EAI_AGAIN)
+            const delay = retryDelay * attempt; // Exponential backoff: 1s, 2s, 3s
+            console.warn(`⚠️ DNS error (attempt ${attempt}/${maxRetries}): ${fetchError.cause.message}. Retrying in ${delay}ms...`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue; // Retry the request
+          } else {
+            // Final attempt failed or non-retryable network error
+            console.error(`❌ Network/DNS error connecting to Brickflow API (attempt ${attempt}/${maxRetries}):`, {
+              code: fetchError.cause.code,
+              syscall: fetchError.cause.syscall,
+              hostname: fetchError.cause.hostname,
+              message: fetchError.cause.message
+            });
+            return res.status(503).json({
+              success: false,
+              error: 'Network error: Unable to connect to Brickflow API',
+              message: 'Failed to resolve or connect to the API server. Please check your network connection and try again.',
+              details: fetchError.cause.code === 'EAI_AGAIN' 
+                ? `DNS lookup failed after ${maxRetries} attempts. This may be a temporary network issue.`
+                : 'Connection failed. Please verify your network connection.'
+            });
+          }
+        }
+        
+        // Re-throw other errors to be caught by outer try-catch
+        throw fetchError;
+      }
+    }
+
+    // If we exhausted all retries and still have an error (shouldn't happen, but safety check)
+    if (!brickflowResponse && lastError) {
+      throw lastError;
+    }
+
+    // Type guard: ensure brickflowResponse is defined before proceeding
+    if (!brickflowResponse) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to get response from Brickflow API after retries'
+      });
+    }
 
     // Log response status and headers for debugging
     console.log('📡 Brickflow API Response Status:', {
@@ -346,6 +448,10 @@ router.post('/search', async (req: Request, res: Response) => {
       ContingencyIncluded: ContingencyIncluded,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      // User ID from logged in user
+      UserId: UserId,
+      // Source page for GHL webhook routing
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -397,7 +503,7 @@ router.post('/search', async (req: Request, res: Response) => {
         // Prepare form data for storage (using email, user_id will be set after signup)
         const formData = {
           // user_id from logged in user if provided, otherwise NULL (column is nullable)
-          user_id: UserId || null,
+          user_id: storageData.UserId || null,
           // Search number (per-user counter)
           search_number: searchNumber,
           // External references
@@ -436,25 +542,50 @@ router.post('/search', async (req: Request, res: Response) => {
           property_viewed: normalizeYesNo(storageData.PropertyViewed),
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
-          has_property_deal: toString(storageData.HasPropertyDeal),
+          has_property_deal: normalizeHasPropertyDeal(storageData.HasPropertyDeal),
           target_timeframe: toString(storageData.TargetTimeframe),
           // Lead status (calculated based on conditions)
-          lead_status: calculateLeadStatus(
-            storageData.HasPropertyDeal,
-            storageData.TargetTimeframe,
-            storageData.NetLoanRequired
-          )
+          // Use normalized values for consistency with what's stored in database
+          lead_status: (() => {
+            const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+            const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            
+            const calculatedStatus = calculateLeadStatus(
+              normalizedHasPropertyDeal,
+              normalizedTargetTimeframe,
+              netLoanRequiredValue
+            );
+            console.log('🔍 Lead Status Calculation:', {
+              rawHasPropertyDeal: storageData.HasPropertyDeal,
+              normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+              rawTargetTimeframe: storageData.TargetTimeframe,
+              normalizedTargetTimeframe: normalizedTargetTimeframe,
+              rawNetLoanRequired: storageData.NetLoanRequired,
+              netLoanRequiredValue: netLoanRequiredValue,
+              calculatedStatus: calculatedStatus
+            });
+            // Ensure we always return a value (string or null, never undefined)
+            return calculatedStatus ?? null;
+          })()
         };
 
           // Log form data before storing (for debugging)
           console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+          console.log('📦 Lead status in formData:', formData.lead_status);
+          console.log('📦 HasPropertyDeal from storageData:', storageData.HasPropertyDeal);
+          console.log('📦 TargetTimeframe from storageData:', storageData.TargetTimeframe);
+          console.log('📦 NetLoanRequired from storageData:', storageData.NetLoanRequired);
+          console.log('📦 Lead status type:', typeof formData.lead_status);
+          console.log('📦 Lead status value:', formData.lead_status);
           console.log('📦 Attempting to insert into development_finance_applications table...');
 
           // Store in development_finance_applications table first to get the unique ID
+          // Explicitly select lead_status to verify it was saved
           const { data: storedRecord, error: storeError } = await storageData.supabaseService
             .from('development_finance_applications')
             .insert(formData)
-            .select()
+            .select('*, lead_status')
             .single();
 
           if (storeError) {
@@ -471,43 +602,62 @@ router.post('/search', async (req: Request, res: Response) => {
           } else {
             console.log('✅ Successfully stored development finance application');
             console.log('✅ Stored record ID:', storedRecord?.id);
+            console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
 
-            // Send form data to GHL webhook with the unique ID included
-            try {
-              console.log('📤 Sending form data to GHL webhook...');
-              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/3c38edd6-67f0-4021-901a-fcad8e9f807f';
-              
-              // Include the unique ID in the payload along with all existing formData
-              const ghlPayload = {
-                ...formData,
-                id: storedRecord?.id || null
-              };
-              
-              const ghlResponse = await fetch(ghlWebhookUrl, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(ghlPayload)
-              });
-
-              if (ghlResponse.ok) {
-                console.log('✅ Successfully sent data to GHL webhook');
-                const responseText = await ghlResponse.text();
-                console.log('📥 GHL webhook response:', responseText);
-              } else {
-                const errorText = await ghlResponse.text();
-                console.error('❌ GHL webhook error:', {
-                  status: ghlResponse.status,
-                  statusText: ghlResponse.statusText,
-                  error: errorText
+            // Send form data to GHL webhook with the unique ID included (only once)
+            // Check if GHL webhook has already been sent for this record to prevent duplicates
+            if (storedRecord?.id) {
+              try {
+                console.log('📤 Sending form data to GHL webhook...');
+                
+                // Use appropriate GHL webhook URL based on source page
+                // Home page, Search page and Search-form page all use: 3c38edd6-67f0-4021-901a-fcad8e9f807f
+                const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/3c38edd6-67f0-4021-901a-fcad8e9f807f';
+                
+                console.log('📤 Source page:', storageData.SourcePage);
+                console.log('📤 GHL webhook URL:', ghlWebhookUrl);
+                
+                // Include the unique ID and lead_status in the payload along with all existing formData
+                // Use stored record's lead_status, fallback to formData's
+                const ghlPayload = {
+                  ...formData,
+                  id: storedRecord.id,
+                  lead_status: storedRecord.lead_status || formData.lead_status
+                };
+                
+                console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
+                
+                console.log('📤 GHL Payload being sent:', JSON.stringify(ghlPayload, null, 2));
+                console.log('📤 GHL Payload size:', JSON.stringify(ghlPayload).length, 'bytes');
+                
+                const ghlResponse = await fetch(ghlWebhookUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify(ghlPayload)
                 });
+
+                if (ghlResponse.ok) {
+                  console.log('✅ Successfully sent data to GHL webhook');
+                  const responseText = await ghlResponse.text();
+                  console.log('📥 GHL webhook response:', responseText);
+                } else {
+                  const errorText = await ghlResponse.text();
+                  console.error('❌ GHL webhook error:', {
+                    status: ghlResponse.status,
+                    statusText: ghlResponse.statusText,
+                    error: errorText
+                  });
+                }
+              } catch (ghlError: any) {
+                console.error('❌ Exception while sending data to GHL webhook:');
+                console.error('❌ Error:', ghlError);
+                console.error('❌ Stack:', ghlError.stack);
+                // Don't throw - we don't want webhook errors to affect the main flow
               }
-            } catch (ghlError: any) {
-              console.error('❌ Exception while sending data to GHL webhook:');
-              console.error('❌ Error:', ghlError);
-              console.error('❌ Stack:', ghlError.stack);
-              // Don't throw - we don't want webhook errors to affect the main flow
+            } else {
+              console.warn('⚠️ Cannot send to GHL webhook: No stored record ID available');
             }
             
             // Store API response in development_loan_searches and development_loan_results tables

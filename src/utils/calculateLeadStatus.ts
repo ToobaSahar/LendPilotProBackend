@@ -1,18 +1,22 @@
 /**
  * Calculate lead status based on form field values
+ *  * 🔥 HOT LEADS (Yes property ONLY – high urgency and/or high value):
+ * - Yes property + 0–30 Days + £100,000+ → 🔥 HOT
+ * - Yes property + 0–30 Days + £60k–£100k → 🔥 HOT
+ * - Yes property + 30–90 Days + £100,000+ → 🔥 HOT
  * 
- * Conditions:
- * - "hot": has_property_deal = "Yes, I have a property / offer / project" 
- *          AND target_timeframe = "0-30 Days" 
- *          AND net_loan_required > 100000
+ * 🟧 WARM LEADS (Yes property ONLY – lower urgency and/or lower value):
+ * - Yes property + 30–90 Days + £60k–£100k → 🟧 WARM
+ * - Yes property + 30–90 Days + <£60k → 🟧 WARM
+ * - Yes property + 90+ Days + £100,000+ → 🟧 WARM
+ * - Yes property + 0–30 Days + <£60k → 🟧 WARM
+ * - Yes property + 90+ Days + £60k–£100k → 🟧 WARM
+ * - Yes property + 90+ Days + <£60k → 🟧 WARM
  * 
- * - "warm": has_property_deal = "Yes, I have a property / offer / project" 
- *           AND target_timeframe = "30-90 Days" 
- *           AND net_loan_required > 60000 AND net_loan_required <= 100000
+ * 🟦 COLD LEADS (ONLY because they do NOT have a property):
+ * - No property + any timeframe + any loan amount → 🟦 COLD
  * 
- * - "cold": has_property_deal = "No, I'm still looking"
- *           OR (has_property_deal = "Yes, I have a property / offer / project" 
- *               AND target_timeframe = "90+ Days")
+ * Key point: Even if the deal is small or far away, having a property = never cold.
  * 
  * @param {string} hasPropertyDeal - Value from "Do you have a property/deal right now?" field
  * @param {string} targetTimeframe - Value from "What is your target time frame?" field
@@ -26,35 +30,78 @@ export function calculateLeadStatus(
 ): string | null {
   // Convert netLoanRequired to number if it's a string
   const netLoanNum = typeof netLoanRequired === 'string' 
-    ? parseFloat(netLoanRequired.toString().replace(/,/g, '')) || 0
+    ? parseFloat(netLoanRequired.toString().replace(/,/g, '').replace(/£/g, '')) || 0
     : (netLoanRequired || 0);
 
   // Normalize hasPropertyDeal value
   const hasDeal = hasPropertyDeal ? String(hasPropertyDeal).trim() : '';
-  const hasDealYes = hasDeal === 'Yes, I have a property / offer / project';
-  const hasDealNo = hasDeal === "No, I'm still looking";
+  // Handle both formats: with spaces "Yes, I have a property / offer / project" and without "Yes, I have a property/offer/project"
+  const hasDealYes = hasDeal === 'Yes, I have a property / offer / project' || 
+                      hasDeal === 'Yes, I have a property/offer/project' ||
+                      hasDeal.toLowerCase().includes('yes, i have a property');
+  // Handle both escaped and unescaped apostrophe formats
+  const hasDealNo = hasDeal === "No, I'm still looking" || 
+                     hasDeal === 'No, I\'m still looking' ||
+                     (hasDeal.toLowerCase().includes('no, i') && hasDeal.toLowerCase().includes('still looking'));
 
-  // Normalize targetTimeframe value
+  // Normalize targetTimeframe value (case-insensitive matching)
   const timeframe = targetTimeframe ? String(targetTimeframe).trim() : '';
+  const timeframeLower = timeframe.toLowerCase();
 
-  // Check for "cold" status first
-  // Condition 1: has_property_deal = "No, I'm still looking"
+  // 🟦 COLD LEADS: No property + any timeframe + any loan amount → COLD
   if (hasDealNo) {
     return 'cold';
   }
-  
-  // Condition 2: has_property_deal = "Yes" AND target_timeframe = "90+ Days"
-  if (hasDealYes && timeframe === '90+ Days') {
-    return 'cold';
+
+  // If no property deal is set, return null (can't determine status)
+  if (!hasDealYes) {
+    return null;
   }
 
-  // Check for "hot" status
-  if (hasDealYes && timeframe === '0-30 Days' && netLoanNum > 100000) {
+  // 🔥 HOT LEADS (Yes property ONLY)
+  // Yes property + 0–30 Days + £100,000+ → 🔥 HOT
+  if ((timeframe === '0-30 Days' || timeframeLower === '0-30 days') && netLoanNum >= 100000) {
     return 'hot';
   }
 
-  // Check for "warm" status
-  if (hasDealYes && timeframe === '30-90 Days' && netLoanNum > 60000 && netLoanNum <= 100000) {
+  // Yes property + 0–30 Days + £60k–£100k → 🔥 HOT
+  if ((timeframe === '0-30 Days' || timeframeLower === '0-30 days') && netLoanNum >= 60000 && netLoanNum < 100000) {
+    return 'hot';
+  }
+
+  // Yes property + 30–90 Days + £100,000+ → 🔥 HOT
+  if ((timeframe === '30-90 Days' || timeframeLower === '30-90 days') && netLoanNum >= 100000) {
+    return 'hot';
+  }
+
+  // 🟧 WARM LEADS (Yes property ONLY - all other combinations)
+  // Yes property + 30–90 Days + £60k–£100k → 🟧 WARM
+  if ((timeframe === '30-90 Days' || timeframeLower === '30-90 days') && netLoanNum >= 60000 && netLoanNum < 100000) {
+    return 'warm';
+  }
+
+  // Yes property + 30–90 Days + <£60k → 🟧 WARM
+  if ((timeframe === '30-90 Days' || timeframeLower === '30-90 days') && netLoanNum < 60000) {
+    return 'warm';
+  }
+
+  // Yes property + 90+ Days + £100,000+ → 🟧 WARM
+  if ((timeframe === '90+ Days' || timeframeLower === '90+ days') && netLoanNum >= 100000) {
+    return 'warm';
+  }
+
+  // Yes property + 0–30 Days + <£60k → 🟧 WARM
+  if ((timeframe === '0-30 Days' || timeframeLower === '0-30 days') && netLoanNum < 60000) {
+    return 'warm';
+  }
+
+  // Yes property + 90+ Days + £60k–£100k → 🟧 WARM
+  if ((timeframe === '90+ Days' || timeframeLower === '90+ days') && netLoanNum >= 60000 && netLoanNum < 100000) {
+    return 'warm';
+  }
+
+  // Yes property + 90+ Days + <£60k → 🟧 WARM
+  if ((timeframe === '90+ Days' || timeframeLower === '90+ days') && netLoanNum < 60000) {
     return 'warm';
   }
 

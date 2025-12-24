@@ -29,6 +29,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyLocation,
       PurchasePrice,
       PurchaseCosts,
+      GDV,                        // decimal - Gross Development Value
       EstimatedEndValueOfProperty,
       EstimatedSpending,
       CurrentValue,
@@ -49,7 +50,8 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
-      UserId = null  // User ID from logged in user (optional, defaults to null)
+      UserId = null,              // User ID from logged in user (optional, defaults to null)
+      SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
 
     // Helper functions for type conversion
@@ -227,6 +229,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyLocation: PropertyLocation,
       PurchasePrice: PurchasePrice,
       PurchaseCosts: PurchaseCosts,
+      GDV: GDV,
       EstimatedEndValueOfProperty: EstimatedEndValueOfProperty,
       EstimatedSpending: EstimatedSpending,
       CurrentValue: CurrentValue,
@@ -247,6 +250,8 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      // Source page for GHL webhook routing
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -312,6 +317,46 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           return 'property';
         };
 
+        // Normalize has_property_deal to match database constraint
+        // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
+        // Note: In SQL, I''m means I'm (double single quote = escaped single quote)
+        const normalizeHasPropertyDeal = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim();
+          // Match exact constraint values (with spaces around slashes)
+          // Handle variations: with/without spaces around slashes
+          if (normalized === 'Yes, I have a property / offer / project' || 
+              normalized === 'Yes, I have a property/offer/project' ||
+              normalized.toLowerCase().includes('yes, i have a property')) {
+            return 'Yes, I have a property / offer / project';
+          }
+          // Handle variations: the constraint stores 'No, I''m still looking' (double single quote in SQL = single apostrophe in text)
+          // When sending from JS, we send 'No, I\'m still looking' and PostgreSQL interprets it correctly
+          const noLookingPattern = normalized.toLowerCase();
+          if (normalized === 'No, I\'m still looking' || 
+              normalized === "No, I'm still looking" ||
+              (noLookingPattern.includes('no, i') && noLookingPattern.includes('still looking'))) {
+            return 'No, I\'m still looking'; // JavaScript string with escaped apostrophe
+          }
+          return null;
+        };
+
+        // Calculate normalized values for lead status calculation
+        const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+        const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        
+        // Debug logging to see what values are being used for lead status calculation
+        console.log('🔍 Lead status calculation inputs (pre-construction):', {
+          HasPropertyDeal: storageData.HasPropertyDeal,
+          normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+          TargetTimeframe: storageData.TargetTimeframe,
+          normalizedTargetTimeframe: normalizedTargetTimeframe,
+          NetLoanRequired: storageData.NetLoanRequired,
+          normalizedNetLoanRequired: normalizedNetLoanRequired,
+          MaxLoanRequired: storageData.MaxLoanRequired
+        });
+
         // Prepare form data for storage (using email, user_id will be set after signup)
         const formData = {
           // user_id from logged in user if provided, otherwise NULL (column is nullable)
@@ -337,6 +382,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           current_value: toDecimal(storageData.CurrentValue),
           purchase_price: toDecimal(storageData.PurchasePrice),
           purchase_costs: toDecimal(storageData.PurchaseCosts),
+          gdv: toDecimal(storageData.GDV),
           // Additional fields for pre-construction use case
           estimated_end_value: toDecimal(storageData.EstimatedEndValueOfProperty),
           estimated_spending: toDecimal(storageData.EstimatedSpending),
@@ -350,25 +396,50 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           max_loan_available: toBool(storageData.MaxLoanRequired),
           net_loan_required: toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
-          has_property_deal: toString(storageData.HasPropertyDeal),
-          target_timeframe: toString(storageData.TargetTimeframe),
+          has_property_deal: normalizedHasPropertyDeal,
+          target_timeframe: normalizedTargetTimeframe,
           // Lead status (calculated based on conditions)
-          lead_status: calculateLeadStatus(
-            storageData.HasPropertyDeal,
-            storageData.TargetTimeframe,
-            storageData.NetLoanRequired
-          )
+          // Use normalized values for consistency with what's stored in database
+          lead_status: (() => {
+            const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+            const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            
+            const calculatedStatus = calculateLeadStatus(
+              normalizedHasPropertyDeal,
+              normalizedTargetTimeframe,
+              netLoanRequiredValue
+            );
+            console.log('🔍 Lead Status Calculation:', {
+              rawHasPropertyDeal: storageData.HasPropertyDeal,
+              normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+              rawTargetTimeframe: storageData.TargetTimeframe,
+              normalizedTargetTimeframe: normalizedTargetTimeframe,
+              rawNetLoanRequired: storageData.NetLoanRequired,
+              netLoanRequiredValue: netLoanRequiredValue,
+              calculatedStatus: calculatedStatus
+            });
+            // Ensure we always return a value (string or null, never undefined)
+            return calculatedStatus ?? null;
+          })()
         };
 
         // Log form data before storing (for debugging)
         console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+        console.log('📦 Lead status in formData:', formData.lead_status);
+        console.log('📦 HasPropertyDeal from storageData:', storageData.HasPropertyDeal);
+        console.log('📦 TargetTimeframe from storageData:', storageData.TargetTimeframe);
+        console.log('📦 NetLoanRequired from storageData:', storageData.NetLoanRequired);
+        console.log('📦 Lead status type:', typeof formData.lead_status);
+        console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into bridging_finance_applications table...');
 
         // Store in bridging_finance_applications table
+        // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('bridging_finance_applications')
           .insert(formData)
-          .select()
+          .select('*, lead_status')
           .single();
 
         if (storeError) {
@@ -385,6 +456,50 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
         } else {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
+          console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Send form data to GHL webhook with id and lead_status included
+          if (storedRecord?.id) {
+            try {
+              console.log('📤 Sending form data to GHL webhook...');
+              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/d792898c-2bd9-4eea-8fa7-090c740acf77';
+              
+              // Include the unique ID and lead_status in the payload along with all existing formData
+              const ghlPayload = {
+                ...formData,
+                id: storedRecord.id,
+                lead_status: storedRecord.lead_status || formData.lead_status // Use stored record's lead_status, fallback to formData's
+              };
+              
+              console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
+              console.log('📤 GHL Payload being sent:', JSON.stringify(ghlPayload, null, 2));
+              
+              const ghlResponse = await fetch(ghlWebhookUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(ghlPayload)
+              });
+
+              if (ghlResponse.ok) {
+                console.log('✅ Successfully sent data to GHL webhook');
+                const responseText = await ghlResponse.text();
+                console.log('📥 GHL webhook response:', responseText);
+              } else {
+                const errorText = await ghlResponse.text();
+                console.error('❌ GHL webhook error:', {
+                  status: ghlResponse.status,
+                  statusText: ghlResponse.statusText,
+                  error: errorText
+                });
+              }
+            } catch (ghlError: any) {
+              // Log error but don't fail - Supabase storage was successful
+              console.error('❌ Error sending data to GHL webhook:', ghlError.message);
+              console.error('❌ GHL webhook error details:', ghlError);
+            }
+          }
           
           // Store API response in bridging_loan_searches and bridging_loan_results tables
           if (storageData.brickflowData) {
@@ -458,6 +573,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       PropertyLocation,
       PurchasePrice,
       PurchaseCosts,
+      GDV,                        // decimal - Gross Development Value
       EstimatedEndValueOfProperty,
       EstimatedSpending,
       CurrentValue,
@@ -477,7 +593,8 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
-      UserId = null  // User ID from logged in user (optional, defaults to null)
+      UserId = null,              // User ID from logged in user (optional, defaults to null)
+      SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
 
     // Helper functions for type conversion
@@ -654,6 +771,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       PropertyLocation: PropertyLocation,
       PurchasePrice: PurchasePrice,
       PurchaseCosts: PurchaseCosts,
+      GDV: GDV,
       EstimatedEndValueOfProperty: EstimatedEndValueOfProperty,
       EstimatedSpending: EstimatedSpending,
       CurrentValue: CurrentValue,
@@ -673,6 +791,8 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      // Source page for GHL webhook routing
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -738,6 +858,46 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           return 'property';
         };
 
+        // Normalize has_property_deal to match database constraint
+        // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
+        // Note: In SQL, I''m means I'm (double single quote = escaped single quote)
+        const normalizeHasPropertyDeal = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim();
+          // Match exact constraint values (with spaces around slashes)
+          // Handle variations: with/without spaces around slashes
+          if (normalized === 'Yes, I have a property / offer / project' || 
+              normalized === 'Yes, I have a property/offer/project' ||
+              normalized.toLowerCase().includes('yes, i have a property')) {
+            return 'Yes, I have a property / offer / project';
+          }
+          // Handle variations: the constraint stores 'No, I''m still looking' (double single quote in SQL = single apostrophe in text)
+          // When sending from JS, we send 'No, I\'m still looking' and PostgreSQL interprets it correctly
+          const noLookingPattern = normalized.toLowerCase();
+          if (normalized === 'No, I\'m still looking' || 
+              normalized === "No, I'm still looking" ||
+              (noLookingPattern.includes('no, i') && noLookingPattern.includes('still looking'))) {
+            return 'No, I\'m still looking'; // JavaScript string with escaped apostrophe
+          }
+          return null;
+        };
+
+        // Calculate normalized values for lead status calculation
+        const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+        const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        
+        // Debug logging to see what values are being used for lead status calculation
+        console.log('🔍 Lead status calculation inputs (pre-construction):', {
+          HasPropertyDeal: storageData.HasPropertyDeal,
+          normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+          TargetTimeframe: storageData.TargetTimeframe,
+          normalizedTargetTimeframe: normalizedTargetTimeframe,
+          NetLoanRequired: storageData.NetLoanRequired,
+          normalizedNetLoanRequired: normalizedNetLoanRequired,
+          MaxLoanRequired: storageData.MaxLoanRequired
+        });
+
         // Prepare form data for storage (using email, user_id will be set after signup)
         const formData = {
           // user_id from logged in user if provided, otherwise NULL (column is nullable)
@@ -763,6 +923,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           current_value: toDecimal(storageData.CurrentValue),
           purchase_price: toDecimal(storageData.PurchasePrice),
           purchase_costs: toDecimal(storageData.PurchaseCosts),
+          gdv: toDecimal(storageData.GDV),
           // Additional fields for purchase-refinance use case
           estimated_end_value: toDecimal(storageData.EstimatedEndValueOfProperty),
           estimated_spending: toDecimal(storageData.EstimatedSpending),
@@ -775,25 +936,50 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           max_loan_available: toBool(storageData.MaxLoanRequired),
           net_loan_required: toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
-          has_property_deal: toString(storageData.HasPropertyDeal),
-          target_timeframe: toString(storageData.TargetTimeframe),
+          has_property_deal: normalizedHasPropertyDeal,
+          target_timeframe: normalizedTargetTimeframe,
           // Lead status (calculated based on conditions)
-          lead_status: calculateLeadStatus(
-            storageData.HasPropertyDeal,
-            storageData.TargetTimeframe,
-            storageData.NetLoanRequired
-          )
+          // Use normalized values for consistency with what's stored in database
+          lead_status: (() => {
+            const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+            const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            
+            const calculatedStatus = calculateLeadStatus(
+              normalizedHasPropertyDeal,
+              normalizedTargetTimeframe,
+              netLoanRequiredValue
+            );
+            console.log('🔍 Lead Status Calculation:', {
+              rawHasPropertyDeal: storageData.HasPropertyDeal,
+              normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+              rawTargetTimeframe: storageData.TargetTimeframe,
+              normalizedTargetTimeframe: normalizedTargetTimeframe,
+              rawNetLoanRequired: storageData.NetLoanRequired,
+              netLoanRequiredValue: netLoanRequiredValue,
+              calculatedStatus: calculatedStatus
+            });
+            // Ensure we always return a value (string or null, never undefined)
+            return calculatedStatus ?? null;
+          })()
         };
 
         // Log form data before storing (for debugging)
         console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+        console.log('📦 Lead status in formData:', formData.lead_status);
+        console.log('📦 HasPropertyDeal from storageData:', storageData.HasPropertyDeal);
+        console.log('📦 TargetTimeframe from storageData:', storageData.TargetTimeframe);
+        console.log('📦 NetLoanRequired from storageData:', storageData.NetLoanRequired);
+        console.log('📦 Lead status type:', typeof formData.lead_status);
+        console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into bridging_finance_applications table...');
 
         // Store in bridging_finance_applications table
+        // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('bridging_finance_applications')
           .insert(formData)
-          .select()
+          .select('*, lead_status')
           .single();
 
         if (storeError) {
@@ -810,6 +996,50 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
         } else {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
+          console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Send form data to GHL webhook with id and lead_status included
+          if (storedRecord?.id) {
+            try {
+              console.log('📤 Sending form data to GHL webhook...');
+              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/d792898c-2bd9-4eea-8fa7-090c740acf77';
+              
+              // Include the unique ID and lead_status in the payload along with all existing formData
+              const ghlPayload = {
+                ...formData,
+                id: storedRecord.id,
+                lead_status: storedRecord.lead_status || formData.lead_status // Use stored record's lead_status, fallback to formData's
+              };
+              
+              console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
+              console.log('📤 GHL Payload being sent:', JSON.stringify(ghlPayload, null, 2));
+              
+              const ghlResponse = await fetch(ghlWebhookUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(ghlPayload)
+              });
+
+              if (ghlResponse.ok) {
+                console.log('✅ Successfully sent data to GHL webhook');
+                const responseText = await ghlResponse.text();
+                console.log('📥 GHL webhook response:', responseText);
+              } else {
+                const errorText = await ghlResponse.text();
+                console.error('❌ GHL webhook error:', {
+                  status: ghlResponse.status,
+                  statusText: ghlResponse.statusText,
+                  error: errorText
+                });
+              }
+            } catch (ghlError: any) {
+              // Log error but don't fail - Supabase storage was successful
+              console.error('❌ Error sending data to GHL webhook:', ghlError.message);
+              console.error('❌ GHL webhook error details:', ghlError);
+            }
+          }
           
           // Store API response in bridging_loan_searches and bridging_loan_results tables
           if (storageData.brickflowData) {
@@ -895,7 +1125,8 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
-      UserId = null  // User ID from logged in user (optional, defaults to null)
+      UserId = null,              // User ID from logged in user (optional, defaults to null)
+      SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
 
     // Helper functions for type conversion
@@ -1058,6 +1289,8 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      // Source page for GHL webhook routing
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -1106,6 +1339,46 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           console.error('❌ Exception counting searches:', countException);
         }
 
+        // Normalize has_property_deal to match database constraint
+        // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
+        // Note: In SQL, I''m means I'm (double single quote = escaped single quote)
+        const normalizeHasPropertyDeal = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim();
+          // Match exact constraint values (with spaces around slashes)
+          // Handle variations: with/without spaces around slashes
+          if (normalized === 'Yes, I have a property / offer / project' || 
+              normalized === 'Yes, I have a property/offer/project' ||
+              normalized.toLowerCase().includes('yes, i have a property')) {
+            return 'Yes, I have a property / offer / project';
+          }
+          // Handle variations: the constraint stores 'No, I''m still looking' (double single quote in SQL = single apostrophe in text)
+          // When sending from JS, we send 'No, I\'m still looking' and PostgreSQL interprets it correctly
+          const noLookingPattern = normalized.toLowerCase();
+          if (normalized === 'No, I\'m still looking' || 
+              normalized === "No, I'm still looking" ||
+              (noLookingPattern.includes('no, i') && noLookingPattern.includes('still looking'))) {
+            return 'No, I\'m still looking'; // JavaScript string with escaped apostrophe
+          }
+          return null;
+        };
+
+        // Calculate normalized values for lead status calculation
+        const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+        const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        
+        // Debug logging to see what values are being used for lead status calculation
+        console.log('🔍 Lead status calculation inputs (pre-construction):', {
+          HasPropertyDeal: storageData.HasPropertyDeal,
+          normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+          TargetTimeframe: storageData.TargetTimeframe,
+          normalizedTargetTimeframe: normalizedTargetTimeframe,
+          NetLoanRequired: storageData.NetLoanRequired,
+          normalizedNetLoanRequired: normalizedNetLoanRequired,
+          MaxLoanRequired: storageData.MaxLoanRequired
+        });
+
         // Prepare form data for storage (using email, user_id will be set after signup)
         const formData = {
           // user_id from logged in user if provided, otherwise NULL (column is nullable)
@@ -1134,25 +1407,50 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           max_loan_available: toBool(storageData.MaxLoanRequired),
           net_loan_required: toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
-          has_property_deal: toString(storageData.HasPropertyDeal),
-          target_timeframe: toString(storageData.TargetTimeframe),
+          has_property_deal: normalizedHasPropertyDeal,
+          target_timeframe: normalizedTargetTimeframe,
           // Lead status (calculated based on conditions)
-          lead_status: calculateLeadStatus(
-            storageData.HasPropertyDeal,
-            storageData.TargetTimeframe,
-            storageData.NetLoanRequired
-          )
+          // Use normalized values for consistency with what's stored in database
+          lead_status: (() => {
+            const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+            const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            
+            const calculatedStatus = calculateLeadStatus(
+              normalizedHasPropertyDeal,
+              normalizedTargetTimeframe,
+              netLoanRequiredValue
+            );
+            console.log('🔍 Lead Status Calculation:', {
+              rawHasPropertyDeal: storageData.HasPropertyDeal,
+              normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+              rawTargetTimeframe: storageData.TargetTimeframe,
+              normalizedTargetTimeframe: normalizedTargetTimeframe,
+              rawNetLoanRequired: storageData.NetLoanRequired,
+              netLoanRequiredValue: netLoanRequiredValue,
+              calculatedStatus: calculatedStatus
+            });
+            // Ensure we always return a value (string or null, never undefined)
+            return calculatedStatus ?? null;
+          })()
         };
 
         // Log form data before storing (for debugging)
         console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+        console.log('📦 Lead status in formData:', formData.lead_status);
+        console.log('📦 HasPropertyDeal from storageData:', storageData.HasPropertyDeal);
+        console.log('📦 TargetTimeframe from storageData:', storageData.TargetTimeframe);
+        console.log('📦 NetLoanRequired from storageData:', storageData.NetLoanRequired);
+        console.log('📦 Lead status type:', typeof formData.lead_status);
+        console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into bridging_finance_applications table...');
 
         // Store in bridging_finance_applications table
+        // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('bridging_finance_applications')
           .insert(formData)
-          .select()
+          .select('*, lead_status')
           .single();
 
         if (storeError) {
@@ -1169,6 +1467,50 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
         } else {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
+          console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Send form data to GHL webhook with id and lead_status included
+          if (storedRecord?.id) {
+            try {
+              console.log('📤 Sending form data to GHL webhook...');
+              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/d792898c-2bd9-4eea-8fa7-090c740acf77';
+              
+              // Include the unique ID and lead_status in the payload along with all existing formData
+              const ghlPayload = {
+                ...formData,
+                id: storedRecord.id,
+                lead_status: storedRecord.lead_status || formData.lead_status // Use stored record's lead_status, fallback to formData's
+              };
+              
+              console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
+              console.log('📤 GHL Payload being sent:', JSON.stringify(ghlPayload, null, 2));
+              
+              const ghlResponse = await fetch(ghlWebhookUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(ghlPayload)
+              });
+
+              if (ghlResponse.ok) {
+                console.log('✅ Successfully sent data to GHL webhook');
+                const responseText = await ghlResponse.text();
+                console.log('📥 GHL webhook response:', responseText);
+              } else {
+                const errorText = await ghlResponse.text();
+                console.error('❌ GHL webhook error:', {
+                  status: ghlResponse.status,
+                  statusText: ghlResponse.statusText,
+                  error: errorText
+                });
+              }
+            } catch (ghlError: any) {
+              // Log error but don't fail - Supabase storage was successful
+              console.error('❌ Error sending data to GHL webhook:', ghlError.message);
+              console.error('❌ GHL webhook error details:', ghlError);
+            }
+          }
           
           // Store API response in bridging_loan_searches and bridging_loan_results tables
           if (storageData.brickflowData) {
@@ -1261,7 +1603,8 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
-      UserId = null  // User ID from logged in user (optional, defaults to null)
+      UserId = null,              // User ID from logged in user (optional, defaults to null)
+      SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
 
     // Helper functions for type conversion
@@ -1496,6 +1839,8 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      // Source page for GHL webhook routing
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -1569,6 +1914,46 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           return null;
         };
 
+        // Normalize has_property_deal to match database constraint
+        // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
+        // Note: In SQL, I''m means I'm (double single quote = escaped single quote)
+        const normalizeHasPropertyDeal = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim();
+          // Match exact constraint values (with spaces around slashes)
+          // Handle variations: with/without spaces around slashes
+          if (normalized === 'Yes, I have a property / offer / project' || 
+              normalized === 'Yes, I have a property/offer/project' ||
+              normalized.toLowerCase().includes('yes, i have a property')) {
+            return 'Yes, I have a property / offer / project';
+          }
+          // Handle variations: the constraint stores 'No, I''m still looking' (double single quote in SQL = single apostrophe in text)
+          // When sending from JS, we send 'No, I\'m still looking' and PostgreSQL interprets it correctly
+          const noLookingPattern = normalized.toLowerCase();
+          if (normalized === 'No, I\'m still looking' || 
+              normalized === "No, I'm still looking" ||
+              (noLookingPattern.includes('no, i') && noLookingPattern.includes('still looking'))) {
+            return 'No, I\'m still looking'; // JavaScript string with escaped apostrophe
+          }
+          return null;
+        };
+
+        // Calculate normalized values for lead status calculation
+        const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+        const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        
+        // Debug logging to see what values are being used for lead status calculation
+        console.log('🔍 Lead status calculation inputs (pre-construction):', {
+          HasPropertyDeal: storageData.HasPropertyDeal,
+          normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+          TargetTimeframe: storageData.TargetTimeframe,
+          normalizedTargetTimeframe: normalizedTargetTimeframe,
+          NetLoanRequired: storageData.NetLoanRequired,
+          normalizedNetLoanRequired: normalizedNetLoanRequired,
+          MaxLoanRequired: storageData.MaxLoanRequired
+        });
+
         // Prepare form data for storage (using email, user_id will be set after signup)
         const formData = {
           // user_id from logged in user if provided, otherwise NULL (column is nullable)
@@ -1607,25 +1992,50 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           max_loan_available: toBool(storageData.MaxLoanRequired),
           net_loan_required: toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
-          has_property_deal: toString(storageData.HasPropertyDeal),
-          target_timeframe: toString(storageData.TargetTimeframe),
+          has_property_deal: normalizedHasPropertyDeal,
+          target_timeframe: normalizedTargetTimeframe,
           // Lead status (calculated based on conditions)
-          lead_status: calculateLeadStatus(
-            storageData.HasPropertyDeal,
-            storageData.TargetTimeframe,
-            storageData.NetLoanRequired
-          )
+          // Use normalized values for consistency with what's stored in database
+          lead_status: (() => {
+            const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
+            const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
+            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            
+            const calculatedStatus = calculateLeadStatus(
+              normalizedHasPropertyDeal,
+              normalizedTargetTimeframe,
+              netLoanRequiredValue
+            );
+            console.log('🔍 Lead Status Calculation:', {
+              rawHasPropertyDeal: storageData.HasPropertyDeal,
+              normalizedHasPropertyDeal: normalizedHasPropertyDeal,
+              rawTargetTimeframe: storageData.TargetTimeframe,
+              normalizedTargetTimeframe: normalizedTargetTimeframe,
+              rawNetLoanRequired: storageData.NetLoanRequired,
+              netLoanRequiredValue: netLoanRequiredValue,
+              calculatedStatus: calculatedStatus
+            });
+            // Ensure we always return a value (string or null, never undefined)
+            return calculatedStatus ?? null;
+          })()
         };
 
         // Log form data before storing (for debugging)
         console.log('📦 Form data to store:', JSON.stringify(formData, null, 2));
+        console.log('📦 Lead status in formData:', formData.lead_status);
+        console.log('📦 HasPropertyDeal from storageData:', storageData.HasPropertyDeal);
+        console.log('📦 TargetTimeframe from storageData:', storageData.TargetTimeframe);
+        console.log('📦 NetLoanRequired from storageData:', storageData.NetLoanRequired);
+        console.log('📦 Lead status type:', typeof formData.lead_status);
+        console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into bridging_finance_applications table...');
 
         // Store in bridging_finance_applications table
+        // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('bridging_finance_applications')
           .insert(formData)
-          .select()
+          .select('*, lead_status')
           .single();
 
         if (storeError) {
@@ -1642,6 +2052,50 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
         } else {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
+          console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Send form data to GHL webhook with id and lead_status included
+          if (storedRecord?.id) {
+            try {
+              console.log('📤 Sending form data to GHL webhook...');
+              const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/d792898c-2bd9-4eea-8fa7-090c740acf77';
+              
+              // Include the unique ID and lead_status in the payload along with all existing formData
+              const ghlPayload = {
+                ...formData,
+                id: storedRecord.id,
+                lead_status: storedRecord.lead_status || formData.lead_status // Use stored record's lead_status, fallback to formData's
+              };
+              
+              console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
+              console.log('📤 GHL Payload being sent:', JSON.stringify(ghlPayload, null, 2));
+              
+              const ghlResponse = await fetch(ghlWebhookUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(ghlPayload)
+              });
+
+              if (ghlResponse.ok) {
+                console.log('✅ Successfully sent data to GHL webhook');
+                const responseText = await ghlResponse.text();
+                console.log('📥 GHL webhook response:', responseText);
+              } else {
+                const errorText = await ghlResponse.text();
+                console.error('❌ GHL webhook error:', {
+                  status: ghlResponse.status,
+                  statusText: ghlResponse.statusText,
+                  error: errorText
+                });
+              }
+            } catch (ghlError: any) {
+              // Log error but don't fail - Supabase storage was successful
+              console.error('❌ Error sending data to GHL webhook:', ghlError.message);
+              console.error('❌ GHL webhook error details:', ghlError);
+            }
+          }
           
           // Store API response in bridging_loan_searches and bridging_loan_results tables
           if (storageData.brickflowData) {
