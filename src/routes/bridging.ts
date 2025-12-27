@@ -1678,6 +1678,15 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       return normalized; // Return as-is if already capitalized
     };
 
+    // Normalize OwnOrPurchase for refurbishment - returns "own" (lowercase) or "purchasing"
+    const normalizeOwnOrPurchaseForRefurbishment = (value: any): string => {
+      if (!value) return 'own';
+      const normalized = String(value).trim().toLowerCase();
+      if (normalized === 'already-own' || normalized === 'own') return 'own';
+      if (normalized === 'purchase' || normalized === 'purchasing') return 'purchasing';
+      return 'own';
+    };
+
     // Normalize RefurbishmentLevel - API expects "Light", "Medium", or "Heavy" (capitalized)
     const normalizeRefurbishmentLevel = (value: any): string | null => {
       if (!value) return null;
@@ -1709,7 +1718,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       ExternalSearchRef: externalSearchRefValue,
       PropertyLocation: normalizePropertyLocation(PropertyLocation),
       CurrentValue: toDecimal(CurrentValue),
-      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),
+      OwnOrPurchase: normalizeOwnOrPurchaseForRefurbishment(OwnOrPurchase),
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
       PropertyClass: toString(PropertyClass),
       RefurbishmentLevel: normalizeRefurbishmentLevel(RefurbishmentLevel),
@@ -1974,7 +1983,8 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           // Property details
           property_location: toString(storageData.PropertyLocation),
           property_class: toString(storageData.PropertyClass),
-          own_or_purchase: normalizeOwnOrPurchaseForDB(storageData.OwnOrPurchase),
+          // For refurbishment, use "own" (lowercase) or "purchasing" for Supabase, GHL, and Brickflow API
+          own_or_purchase: normalizeOwnOrPurchaseForRefurbishment(storageData.OwnOrPurchase),
           land_or_property: normalizeLandOrPropertyForDB(storageData.LandOrProperty),
           current_value: toDecimal(storageData.CurrentValue),
           purchase_price: toDecimal(storageData.PurchasePrice),
