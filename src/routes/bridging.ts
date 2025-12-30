@@ -50,6 +50,9 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      PropertyViewed,             // string - 'yes' or 'no'
+      AlreadyOwnProperty,         // string - 'yes' or 'no'
+      PurchasePriceAgreed,        // string - 'yes' or 'no'
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -250,6 +253,9 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      PropertyViewed: PropertyViewed,
+      AlreadyOwnProperty: AlreadyOwnProperty,
+      PurchasePriceAgreed: PurchasePriceAgreed,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -315,6 +321,15 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           const normalized = String(value).trim().toLowerCase();
           if (normalized === 'property' || normalized === 'land') return normalized;
           return 'property';
+        };
+
+        // Normalize yes/no values for property readiness fields
+        const normalizeYesNo = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim().toLowerCase();
+          if (normalized === 'yes' || normalized === 'true' || normalized === '1') return 'yes';
+          if (normalized === 'no' || normalized === 'false' || normalized === '0') return 'no';
+          return null;
         };
 
         // Normalize has_property_deal to match database constraint
@@ -398,6 +413,10 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
+          // Property readiness fields
+          property_viewed: normalizeYesNo(storageData.PropertyViewed),
+          already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
+          purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
@@ -593,6 +612,9 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      PropertyViewed,             // string - 'yes' or 'no'
+      AlreadyOwnProperty,         // string - 'yes' or 'no'
+      PurchasePriceAgreed,        // string - 'yes' or 'no'
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -791,6 +813,9 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      PropertyViewed: PropertyViewed,
+      AlreadyOwnProperty: AlreadyOwnProperty,
+      PurchasePriceAgreed: PurchasePriceAgreed,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -856,6 +881,15 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           const normalized = String(value).trim().toLowerCase();
           if (normalized === 'property' || normalized === 'land') return normalized;
           return 'property';
+        };
+
+        // Normalize yes/no values for property readiness fields
+        const normalizeYesNo = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim().toLowerCase();
+          if (normalized === 'yes' || normalized === 'true' || normalized === '1') return 'yes';
+          if (normalized === 'no' || normalized === 'false' || normalized === '0') return 'no';
+          return null;
         };
 
         // Normalize has_property_deal to match database constraint
@@ -938,6 +972,10 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
+          // Property readiness fields
+          property_viewed: normalizeYesNo(storageData.PropertyViewed),
+          already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
+          purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
@@ -1125,6 +1163,10 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      PropertyViewed,             // string - 'yes' or 'no'
+      AlreadyOwnProperty,         // string - 'yes' or 'no'
+      PurchasePriceAgreed,        // string - 'yes' or 'no'
+      GDV,                        // decimal - Gross Development Value
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -1289,6 +1331,10 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      PropertyViewed: PropertyViewed,
+      AlreadyOwnProperty: AlreadyOwnProperty,
+      PurchasePriceAgreed: PurchasePriceAgreed,
+      GDV: GDV,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -1338,6 +1384,15 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
         } catch (countException: any) {
           console.error('❌ Exception counting searches:', countException);
         }
+
+        // Normalize yes/no values for property readiness fields
+        const normalizeYesNo = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim().toLowerCase();
+          if (normalized === 'yes' || normalized === 'true' || normalized === '1') return 'yes';
+          if (normalized === 'no' || normalized === 'false' || normalized === '0') return 'no';
+          return null;
+        };
 
         // Normalize has_property_deal to match database constraint
         // Constraint expects: 'Yes, I have a property / offer / project' or 'No, I''m still looking'
@@ -1409,6 +1464,12 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
+          // Property readiness fields
+          property_viewed: normalizeYesNo(storageData.PropertyViewed),
+          already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
+          purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
+          // GDV field
+          gdv: toDecimal(storageData.GDV),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
@@ -1603,6 +1664,10 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      PropertyViewed,             // string - 'yes' or 'no'
+      AlreadyOwnProperty,         // string - 'yes' or 'no'
+      PurchasePriceAgreed,        // string - 'yes' or 'no'
+      GDV,                        // decimal - Gross Development Value
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -1848,6 +1913,10 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      PropertyViewed: PropertyViewed,
+      AlreadyOwnProperty: AlreadyOwnProperty,
+      PurchasePriceAgreed: PurchasePriceAgreed,
+      GDV: GDV,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -1920,6 +1989,15 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           if (!value) return null;
           const normalized = String(value).trim().toLowerCase();
           if (normalized === 'light' || normalized === 'medium' || normalized === 'heavy') return normalized;
+          return null;
+        };
+
+        // Normalize yes/no values for property readiness fields
+        const normalizeYesNo = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim().toLowerCase();
+          if (normalized === 'yes' || normalized === 'true' || normalized === '1') return 'yes';
+          if (normalized === 'no' || normalized === 'false' || normalized === '0') return 'no';
           return null;
         };
 
@@ -2004,6 +2082,12 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
+          // Property readiness fields
+          property_viewed: normalizeYesNo(storageData.PropertyViewed),
+          already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
+          purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
+          // GDV field
+          gdv: toDecimal(storageData.GDV),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {

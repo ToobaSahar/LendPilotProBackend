@@ -52,8 +52,13 @@ router.post('/', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      PropertyViewed,             // string - 'yes' or 'no'
+      AlreadyOwnProperty,         // string - 'yes' or 'no'
+      PurchasePriceAgreed,        // string - 'yes' or 'no'
       LandOrProperty,             // string - Land or Property field
       LoanTerm,                   // number/string - Loan Term in months
+      GDV,                        // decimal - Gross Development Value
+      SourcePage = 'home',        // string - source page identifier for GHL webhook routing
       UserId = null  // User ID from logged in user (optional, defaults to null)
     } = req.body;
 
@@ -265,8 +270,13 @@ router.post('/', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      PropertyViewed: PropertyViewed,
+      AlreadyOwnProperty: AlreadyOwnProperty,
+      PurchasePriceAgreed: PurchasePriceAgreed,
       LandOrProperty: LandOrProperty,
       LoanTerm: LoanTerm,
+      GDV: GDV,
+      SourcePage: SourcePage,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -356,6 +366,15 @@ router.post('/', async (req: Request, res: Response) => {
           return null;
         };
 
+        // Normalize yes/no values for property readiness fields
+        const normalizeYesNo = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim().toLowerCase();
+          if (normalized === 'yes' || normalized === 'true' || normalized === '1') return 'yes';
+          if (normalized === 'no' || normalized === 'false' || normalized === '0') return 'no';
+          return null;
+        };
+
         // Calculate lead status before creating formData object
         // Use normalized values to ensure correct matching
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
@@ -422,6 +441,10 @@ router.post('/', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizeHasPropertyDeal(storageData.HasPropertyDeal),
           target_timeframe: toString(storageData.TargetTimeframe),
+          // Property readiness fields
+          property_viewed: normalizeYesNo(storageData.PropertyViewed),
+          already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
+          purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           // Land or Property and Loan Term fields
           land_or_property: normalizeLandOrPropertyForDB(storageData.LandOrProperty),
           loan_term: (storageData.LoanTerm !== null && storageData.LoanTerm !== undefined && storageData.LoanTerm !== '') 
@@ -441,11 +464,16 @@ router.post('/', async (req: Request, res: Response) => {
         console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into commercial_finance_applications table...');
 
+        // Create Supabase form data excluding fields that don't exist in the table
+        // Note: property_viewed, already_own_property, and purchase_price_agreed are not in commercial_finance_applications table
+        // but they will be included in GHL payload (matching bridging form behavior)
+        const { property_viewed, already_own_property, purchase_price_agreed, ...supabaseFormData } = formData;
+
         // Store in commercial_finance_applications table
         // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('commercial_finance_applications')
-          .insert(formData)
+          .insert(supabaseFormData)
           .select('*, lead_status')
           .single();
 
