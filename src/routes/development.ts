@@ -222,7 +222,7 @@ router.post('/search', async (req: Request, res: Response) => {
       AdditionalOngoingCosts: toDecimal(AdditionalOngoingCosts), // decimal
       GDV: toDecimal(GDV),                                        // decimal
       BuildTerm: toInt(BuildTerm),                               // int
-      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),      // string - must be "Own" or "Purchasing"
+      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),      // string - must be "Own" or "purchasing"
       LoanTerm: toInt(LoanTerm),                                  // int
       MaxLoanRequired: toBool(MaxLoanRequired),                   // bool
       NetLoanRequired: toDecimal(NetLoanRequired)                // decimal

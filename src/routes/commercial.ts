@@ -95,13 +95,13 @@ router.post('/', async (req: Request, res: Response) => {
       return trimmed === '' ? null : trimmed;
     };
 
-    // Normalize OwnOrPurchase - API expects "Own" or "Purchasing" (capitalized)
+    // Normalize OwnOrPurchase - API expects "Own" or "purchasing" (capitalized)
     const normalizeOwnOrPurchase = (value: any): string => {
       if (!value) return 'Own';
       const normalized = String(value).trim();
       if (normalized.toLowerCase() === 'already-own' || normalized.toLowerCase() === 'own') return 'Own';
-      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'Purchasing';
-      if (normalized === 'Own' || normalized === 'Purchasing') return normalized;
+      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'purchasing';
+      if (normalized === 'Own' || normalized === 'purchasing') return normalized;
       return 'Own';
     };
 
@@ -128,18 +128,27 @@ router.post('/', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
+    // Handle OriginalPurchaseDate - Brickflow requires a date even when purchasing
+    const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
+    let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
+    
+    // If purchasing and date is null, use current date (Brickflow API requirement)
+    if (normalizedOwnOrPurchase === 'purchasing' && !finalOriginalPurchaseDate) {
+      finalOriginalPurchaseDate = new Date().toISOString();
+    }
+
     const brickflowRequestBody = {
       ExternalRequestRef: externalRequestRefValue,
       ExternalSearchRef: externalSearchRefValue,
       PropertyLocation: toString(PropertyLocation) || 'London',
       CurrentValue: toDecimal(CurrentValue),
-      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),
-      OriginalPurchaseDate: toString(OriginalPurchaseDate), // ISO 8601 string
+      OwnOrPurchase: normalizedOwnOrPurchase,
+      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
       CurrentPropertyType: toString(CurrentPropertyType) || 'Office',
       BorrowingEntityType: toString(BorrowingEntityType) || 'Company',
       GrossMonthlyRentalIncome: toDecimal(GrossMonthlyRentalIncome),
       PurchaseCosts: toDecimal(PurchaseCosts),
-      ...(normalizeOwnOrPurchase(OwnOrPurchase) === 'Purchasing' && PurchasePrice !== undefined && PurchasePrice !== null && { PurchasePrice: toDecimal(PurchasePrice) }),
+      ...(normalizedOwnOrPurchase === 'purchasing' && PurchasePrice !== undefined && PurchasePrice !== null && { PurchasePrice: toDecimal(PurchasePrice) }),
       MortgageInterestType: toString(MortgageInterestType) || 'Fixed',
       LandOrProperty: normalizeLandOrProperty(LandOrProperty) || 'Property',
       LoanTerm: toInt(LoanTerm),

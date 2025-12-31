@@ -90,13 +90,13 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       return trimmed === '' ? null : trimmed;
     };
 
-    // Normalize OwnOrPurchase - API expects "Own" or "Purchasing"
+    // Normalize OwnOrPurchase - API expects "Own" or "purchasing"
     const normalizeOwnOrPurchase = (value: any): string => {
       if (!value) return 'Own';
       const normalized = String(value).trim();
       if (normalized.toLowerCase() === 'already-own' || normalized.toLowerCase() === 'own') return 'Own';
-      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'Purchasing';
-      if (normalized === 'Own' || normalized === 'Purchasing') return normalized;
+      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'purchasing';
+      if (normalized === 'Own' || normalized === 'purchasing') return normalized;
       return 'Own';
     };
 
@@ -142,6 +142,15 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
+    // Handle OriginalPurchaseDate - Brickflow requires a date even when purchasing
+    const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
+    let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
+    
+    // If purchasing and date is null, use current date (Brickflow API requirement)
+    if (normalizedOwnOrPurchase === 'purchasing' && !finalOriginalPurchaseDate) {
+      finalOriginalPurchaseDate = new Date().toISOString();
+    }
+
     const brickflowRequestBody = {
       ExternalRequestRef: externalRequestRefValue,
       ExternalSearchRef: externalSearchRefValue,
@@ -151,8 +160,8 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       EstimatedEndValueOfProperty: toDecimal(EstimatedEndValueOfProperty),
       EstimatedSpending: toDecimal(EstimatedSpending),
       CurrentValue: toDecimal(CurrentValue),
-      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),
-      OriginalPurchaseDate: toString(OriginalPurchaseDate), // ISO 8601 string
+      OwnOrPurchase: normalizedOwnOrPurchase,
+      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
       LandTotalOtherCosts: toDecimal(LandTotalOtherCosts),
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
       PlanningPermissionType: toString(PlanningPermissionType),
@@ -652,13 +661,13 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       return trimmed === '' ? null : trimmed;
     };
 
-    // Normalize OwnOrPurchase - API expects "Own" or "Purchasing"
+    // Normalize OwnOrPurchase - API expects "Own" or "purchasing"
     const normalizeOwnOrPurchase = (value: any): string => {
       if (!value) return 'Own';
       const normalized = String(value).trim();
       if (normalized.toLowerCase() === 'already-own' || normalized.toLowerCase() === 'own') return 'Own';
-      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'Purchasing';
-      if (normalized === 'Own' || normalized === 'Purchasing') return normalized;
+      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'purchasing';
+      if (normalized === 'Own' || normalized === 'purchasing') return normalized;
       return 'Own';
     };
 
@@ -704,6 +713,15 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
+    // Handle OriginalPurchaseDate - Brickflow requires a date even when purchasing
+    const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
+    let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
+    
+    // If purchasing and date is null, use current date (Brickflow API requirement)
+    if (normalizedOwnOrPurchase === 'purchasing' && !finalOriginalPurchaseDate) {
+      finalOriginalPurchaseDate = new Date().toISOString();
+    }
+
     const brickflowRequestBody = {
       ExternalRequestRef: externalRequestRefValue,
       ExternalSearchRef: externalSearchRefValue,
@@ -713,8 +731,8 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       EstimatedEndValueOfProperty: toDecimal(EstimatedEndValueOfProperty),
       EstimatedSpending: toDecimal(EstimatedSpending),
       CurrentValue: toDecimal(CurrentValue),
-      OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),
-      OriginalPurchaseDate: toString(OriginalPurchaseDate), // ISO 8601 string
+      OwnOrPurchase: normalizedOwnOrPurchase,
+      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
       LandTotalOtherCosts: toDecimal(LandTotalOtherCosts),
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
       PropertyClass: toString(PropertyClass),
@@ -1705,13 +1723,13 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       return trimmed === '' ? null : trimmed;
     };
 
-    // Normalize OwnOrPurchase - API expects "Own" or "Purchasing"
+    // Normalize OwnOrPurchase - API expects "Own" or "purchasing"
     const normalizeOwnOrPurchase = (value: any): string => {
       if (!value) return 'Own';
       const normalized = String(value).trim();
       if (normalized.toLowerCase() === 'already-own' || normalized.toLowerCase() === 'own') return 'Own';
-      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'Purchasing';
-      if (normalized === 'Own' || normalized === 'Purchasing') return normalized;
+      if (normalized.toLowerCase() === 'purchase' || normalized.toLowerCase() === 'purchasing') return 'purchasing';
+      if (normalized === 'Own' || normalized === 'purchasing') return normalized;
       return 'Own';
     };
 
@@ -1743,13 +1761,13 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       return normalized; // Return as-is if already capitalized
     };
 
-    // Normalize OwnOrPurchase for refurbishment - returns "own" (lowercase) or "purchasing"
+    // Normalize OwnOrPurchase for refurbishment - returns "Own" or "purchasing"
     const normalizeOwnOrPurchaseForRefurbishment = (value: any): string => {
-      if (!value) return 'own';
+      if (!value) return 'Own';
       const normalized = String(value).trim().toLowerCase();
-      if (normalized === 'already-own' || normalized === 'own') return 'own';
+      if (normalized === 'already-own' || normalized === 'own') return 'Own';
       if (normalized === 'purchase' || normalized === 'purchasing') return 'purchasing';
-      return 'own';
+      return 'Own';
     };
 
     // Normalize RefurbishmentLevel - API expects "Light", "Medium", or "Heavy" (capitalized)
@@ -2061,8 +2079,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           // Property details
           property_location: toString(storageData.PropertyLocation),
           property_class: toString(storageData.PropertyClass),
-          // For refurbishment, use "own" (lowercase) or "purchasing" for Supabase, GHL, and Brickflow API
-          own_or_purchase: normalizeOwnOrPurchaseForRefurbishment(storageData.OwnOrPurchase),
+          own_or_purchase: normalizeOwnOrPurchaseForDB(storageData.OwnOrPurchase),
           land_or_property: normalizeLandOrPropertyForDB(storageData.LandOrProperty),
           current_value: toDecimal(storageData.CurrentValue),
           purchase_price: toDecimal(storageData.PurchasePrice),
