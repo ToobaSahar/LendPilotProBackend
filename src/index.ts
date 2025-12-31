@@ -120,7 +120,7 @@ app.use((req: Request, res: Response) => {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Server is running on port ${PORT}`);
   console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`🔗 API URL (localhost): http://192.168.0.localhost:${PORT}/api`);
+  console.log(`🔗 API URL (localhost): http://localhost:${PORT}/api`);
   console.log(`🌐 API URL (network): http://0.0.0.0:${PORT}/api`);
   console.log(`📱 Accessible from mobile devices on same network`);
 });
