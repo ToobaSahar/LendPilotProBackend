@@ -604,6 +604,25 @@ router.post('/search', async (req: Request, res: Response) => {
             console.log('✅ Stored record ID:', storedRecord?.id);
             console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
 
+            // Update user's phone in users table if user_id exists and phone is provided
+            if (storageData.UserId && storageData.Contact) {
+              try {
+                console.log('📞 Updating user phone in users table...');
+                const { error: userPhoneUpdateError } = await storageData.supabaseService
+                  .from('users')
+                  .update({ phone: toString(storageData.Contact) })
+                  .eq('id', storageData.UserId);
+                
+                if (userPhoneUpdateError) {
+                  console.error('❌ Error updating user phone:', userPhoneUpdateError);
+                } else {
+                  console.log('✅ Successfully updated user phone in users table');
+                }
+              } catch (phoneUpdateException) {
+                console.error('❌ Exception updating user phone:', phoneUpdateException);
+              }
+            }
+
             // Send form data to GHL webhook with the unique ID included (only once)
             // Check if GHL webhook has already been sent for this record to prevent duplicates
             if (storedRecord?.id) {

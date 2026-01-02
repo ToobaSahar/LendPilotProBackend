@@ -265,6 +265,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
+      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -485,6 +486,25 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
           console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Update user's phone in users table if user_id exists and phone is provided
+          if (storageData.UserId && storageData.Contact) {
+            try {
+              console.log('📞 Updating user phone in users table...');
+              const { error: userPhoneUpdateError } = await storageData.supabaseService
+                .from('users')
+                .update({ phone: toString(storageData.Contact) })
+                .eq('id', storageData.UserId);
+              
+              if (userPhoneUpdateError) {
+                console.error('❌ Error updating user phone:', userPhoneUpdateError);
+              } else {
+                console.log('✅ Successfully updated user phone in users table');
+              }
+            } catch (phoneUpdateException) {
+              console.error('❌ Exception updating user phone:', phoneUpdateException);
+            }
+          }
           
           // Send form data to GHL webhook with id and lead_status included
           if (storedRecord?.id) {
@@ -834,6 +854,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
+      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -1053,6 +1074,25 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
           console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Update user's phone in users table if user_id exists and phone is provided
+          if (storageData.UserId && storageData.Contact) {
+            try {
+              console.log('📞 Updating user phone in users table...');
+              const { error: userPhoneUpdateError } = await storageData.supabaseService
+                .from('users')
+                .update({ phone: toString(storageData.Contact) })
+                .eq('id', storageData.UserId);
+              
+              if (userPhoneUpdateError) {
+                console.error('❌ Error updating user phone:', userPhoneUpdateError);
+              } else {
+                console.log('✅ Successfully updated user phone in users table');
+              }
+            } catch (phoneUpdateException) {
+              console.error('❌ Exception updating user phone:', phoneUpdateException);
+            }
+          }
           
           // Send form data to GHL webhook with id and lead_status included
           if (storedRecord?.id) {
@@ -1353,6 +1393,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       GDV: GDV,
+      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -1547,6 +1588,25 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
           console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Update user's phone in users table if user_id exists and phone is provided
+          if (storageData.UserId && storageData.Contact) {
+            try {
+              console.log('📞 Updating user phone in users table...');
+              const { error: userPhoneUpdateError } = await storageData.supabaseService
+                .from('users')
+                .update({ phone: toString(storageData.Contact) })
+                .eq('id', storageData.UserId);
+              
+              if (userPhoneUpdateError) {
+                console.error('❌ Error updating user phone:', userPhoneUpdateError);
+              } else {
+                console.log('✅ Successfully updated user phone in users table');
+              }
+            } catch (phoneUpdateException) {
+              console.error('❌ Exception updating user phone:', phoneUpdateException);
+            }
+          }
           
           // Send form data to GHL webhook with id and lead_status included
           if (storedRecord?.id) {
@@ -1935,6 +1995,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       GDV: GDV,
+      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // API response data for storage
@@ -2164,6 +2225,25 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           console.log('✅ Successfully stored bridging finance application');
           console.log('✅ Stored record ID:', storedRecord?.id);
           console.log('✅ Lead status in stored record:', storedRecord?.lead_status);
+          
+          // Update user's phone in users table if user_id exists and phone is provided
+          if (storageData.UserId && storageData.Contact) {
+            try {
+              console.log('📞 Updating user phone in users table...');
+              const { error: userPhoneUpdateError } = await storageData.supabaseService
+                .from('users')
+                .update({ phone: toString(storageData.Contact) })
+                .eq('id', storageData.UserId);
+              
+              if (userPhoneUpdateError) {
+                console.error('❌ Error updating user phone:', userPhoneUpdateError);
+              } else {
+                console.log('✅ Successfully updated user phone in users table');
+              }
+            } catch (phoneUpdateException) {
+              console.error('❌ Exception updating user phone:', phoneUpdateException);
+            }
+          }
           
           // Send form data to GHL webhook with id and lead_status included
           if (storedRecord?.id) {
