@@ -143,7 +143,6 @@ router.post('/', async (req: Request, res: Response) => {
       PropertyLocation: toString(PropertyLocation) || 'London',
       CurrentValue: toDecimal(CurrentValue),
       OwnOrPurchase: normalizedOwnOrPurchase,
-      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
       CurrentPropertyType: toString(CurrentPropertyType) || 'Office',
       BorrowingEntityType: toString(BorrowingEntityType) || 'Company',
       GrossMonthlyRentalIncome: toDecimal(GrossMonthlyRentalIncome),
