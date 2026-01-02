@@ -142,12 +142,12 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
-    // Handle OriginalPurchaseDate - Brickflow requires a date even when purchasing
+    // Handle OriginalPurchaseDate - Brickflow requires a date for both Own and purchasing
     const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
     let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
     
-    // If purchasing and date is null, use current date (Brickflow API requirement)
-    if (normalizedOwnOrPurchase === 'purchasing' && !finalOriginalPurchaseDate) {
+    // If date is null, use current date (Brickflow API requirement for both Own and purchasing)
+    if (!finalOriginalPurchaseDate) {
       finalOriginalPurchaseDate = new Date().toISOString();
     }
 
@@ -733,12 +733,12 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
-    // Handle OriginalPurchaseDate - Brickflow requires a date even when purchasing
+    // Handle OriginalPurchaseDate - Brickflow requires a date for both Own and purchasing
     const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
     let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
     
-    // If purchasing and date is null, use current date (Brickflow API requirement)
-    if (normalizedOwnOrPurchase === 'purchasing' && !finalOriginalPurchaseDate) {
+    // If date is null, use current date (Brickflow API requirement for both Own and purchasing)
+    if (!finalOriginalPurchaseDate) {
       finalOriginalPurchaseDate = new Date().toISOString();
     }
 
@@ -1854,15 +1854,23 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
-    // Build request body conditionally - only include OriginalPurchaseDate if it has a value
-    const originalPurchaseDateValue = toString(OriginalPurchaseDate);
+    // Handle OriginalPurchaseDate - Brickflow requires a date for both Own and purchasing
+    const normalizedOwnOrPurchase = normalizeOwnOrPurchaseForRefurbishment(OwnOrPurchase);
+    let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
+    
+    // If date is null, use current date (Brickflow API requirement for both Own and purchasing)
+    if (!finalOriginalPurchaseDate) {
+      finalOriginalPurchaseDate = new Date().toISOString();
+    }
+
     const brickflowRequestBody: any = {
       ExternalRequestRef: externalRequestRefValue,
       ExternalSearchRef: externalSearchRefValue,
       PropertyLocation: normalizePropertyLocation(PropertyLocation),
       CurrentValue: toDecimal(CurrentValue),
-      OwnOrPurchase: normalizeOwnOrPurchaseForRefurbishment(OwnOrPurchase),
+      OwnOrPurchase: normalizedOwnOrPurchase,
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
+      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string - always required
       PropertyClass: toString(PropertyClass),
       RefurbishmentLevel: normalizeRefurbishmentLevel(RefurbishmentLevel),
       BuildCosts: toDecimal(BuildCosts),
@@ -1873,11 +1881,6 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       NetLoanRequired: toDecimal(NetLoanRequired),
       MaxLoanRequired: toBool(MaxLoanRequired)
     };
-
-    // Only include OriginalPurchaseDate if it has a valid value (not null/undefined)
-    if (originalPurchaseDateValue !== null && originalPurchaseDateValue !== undefined) {
-      brickflowRequestBody.OriginalPurchaseDate = originalPurchaseDateValue;
-    }
 
     // Log the exact request body that will be sent
     const requestBodyString = JSON.stringify(brickflowRequestBody);
