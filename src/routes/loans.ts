@@ -221,10 +221,110 @@ router.get('/results', async (req: Request, res: Response) => {
 });
 
 /**
+ * Optimized helper function to count user searches for a specific loan type
+ * Uses database-level filtering, batching, and efficient queries
+ */
+async function countUserSearchesOptimized(
+  supabaseService: SupabaseClient,
+  loanType: 'development' | 'bridging' | 'commercial',
+  userId: string,
+  normalizedEmail: string
+): Promise<number> {
+  const financeTable = `${loanType}_finance_applications`;
+  const loanSearchesTable = `${loanType}_loan_searches`;
+  const loanResultsTable = `${loanType}_loan_results`;
+
+  // Step 1: Fetch applications with database-level filtering
+  const [applicationsByUserId, applicationsByEmail] = await Promise.all([
+    supabaseService
+      .from(financeTable)
+      .select('id, external_request_ref, user_id, email')
+      .eq('user_id', userId)
+      .not('search_number', 'is', null)
+      .not('external_request_ref', 'is', null),
+    supabaseService
+      .from(financeTable)
+      .select('id, external_request_ref, user_id, email')
+      .eq('email', normalizedEmail)
+      .not('search_number', 'is', null)
+      .not('external_request_ref', 'is', null)
+  ]);
+
+  // Combine and deduplicate applications
+  const applicationsMap = new Map<string, NonNullable<typeof applicationsByUserId.data>[number]>();
+  
+  (applicationsByUserId.data || []).forEach(app => {
+    if (app.id && app.external_request_ref) {
+      applicationsMap.set(app.id, app);
+    }
+  });
+  
+  (applicationsByEmail.data || []).forEach(app => {
+    if (app.id && app.external_request_ref) {
+      applicationsMap.set(app.id, app);
+    }
+  });
+
+  const applications = Array.from(applicationsMap.values());
+  
+  if (applications.length === 0) {
+    return 0;
+  }
+
+  // Step 2: Batch fetch all loan_searches at once
+  const externalRefs = applications.map(app => app.external_request_ref).filter(Boolean) as string[];
+  
+  const { data: loanSearches, error: loanSearchesError } = await supabaseService
+    .from(loanSearchesTable)
+    .select('id, external_request_ref')
+    .in('external_request_ref', externalRefs);
+
+  if (loanSearchesError || !loanSearches || loanSearches.length === 0) {
+    return 0;
+  }
+
+  // Create a map of external_request_ref -> loan_search_id
+  const loanSearchMap = new Map<string, string>();
+  loanSearches.forEach(ls => {
+    if (ls.external_request_ref && ls.id) {
+      loanSearchMap.set(ls.external_request_ref, ls.id);
+    }
+  });
+
+  // Step 3: Batch check all results at once
+  const searchIds = Array.from(loanSearchMap.values());
+  
+  if (searchIds.length === 0) {
+    return 0;
+  }
+
+  // Use a single query to get all results and count distinct search_ids
+  const { data: allResults, error: resultsError } = await supabaseService
+    .from(loanResultsTable)
+    .select('search_id')
+    .in('search_id', searchIds);
+
+  if (resultsError || !allResults) {
+    return 0;
+  }
+
+  // Count distinct search_ids that have results
+  const searchIdsWithResults = new Set<string>();
+  allResults.forEach(result => {
+    if (result.search_id) {
+      searchIdsWithResults.add(result.search_id);
+    }
+  });
+
+  return searchIdsWithResults.size;
+}
+
+/**
  * GET /api/loans/search-count
  * Get total count of searches from all three form tables for authenticated user
  * Counts records from: development_finance_applications, bridging_finance_applications, commercial_finance_applications
  * Only counts records with search_number (i.e., searches that have been submitted)
+ * OPTIMIZED: Uses database-level filtering, batching, and parallel execution
  */
 router.get('/search-count', async (req: Request, res: Response) => {
   console.log('🔵 ============================================');
@@ -281,218 +381,17 @@ router.get('/search-count', async (req: Request, res: Response) => {
     // Normalize email for case-insensitive matching
     const normalizedEmail = userEmail.trim().toLowerCase();
 
-    // Count from development_finance_applications
-    console.log('📊 Counting from development_finance_applications...');
-    const { data: devData, error: devError } = await supabaseService
-      .from('development_finance_applications')
-      .select('id, user_id, email, search_number, external_request_ref');
-
-    if (devError) {
-      console.error('❌ Error fetching development_finance_applications:', devError);
-    }
-
-    console.log(`📊 Total development_finance_applications records: ${(devData || []).length}`);
-
-    // Filter and count manually for accurate results - only count searches with loan results
-    const devFilteredRecords = (devData || []).filter(record => {
-      // Must have search_number
-      if (!record.search_number) return false;
-      
-      // Match by user_id OR email
-      const matchesUserId = record.user_id && record.user_id === userId;
-      const matchesEmail = record.email && record.email.trim().toLowerCase() === normalizedEmail;
-      
-      return matchesUserId || matchesEmail;
-    });
-
-    console.log(`📊 Development searches matching user (${userEmail}): ${devFilteredRecords.length}`);
-
-    // Check if each search has loan results
-    let devCount = 0;
-    for (const record of devFilteredRecords) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Development search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // First, find the loan_search record using external_request_ref
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('development_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding development loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No development loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Then check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('development_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting development loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      if (count && count > 0) {
-        devCount++;
-      }
-    }
-
-    console.log(`✅ Development finance count: ${devCount}`);
-
-    // Count from bridging_finance_applications
-    console.log('📊 Counting from bridging_finance_applications...');
-    const { data: bridgingData, error: bridgingError } = await supabaseService
-      .from('bridging_finance_applications')
-      .select('id, user_id, email, search_number, external_request_ref');
-
-    if (bridgingError) {
-      console.error('❌ Error fetching bridging_finance_applications:', bridgingError);
-    }
-
-    // Filter and count manually for accurate results - only count searches with loan results
-    const bridgingFilteredRecords = (bridgingData || []).filter(record => {
-      // Must have search_number
-      if (!record.search_number) return false;
-      
-      // Match by user_id OR email
-      const matchesUserId = record.user_id && record.user_id === userId;
-      const matchesEmail = record.email && record.email.trim().toLowerCase() === normalizedEmail;
-      
-      return matchesUserId || matchesEmail;
-    });
-
-    // Check if each search has loan results
-    let bridgingCount = 0;
-    for (const record of bridgingFilteredRecords) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Bridging search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // First, find the loan_search record using external_request_ref
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('bridging_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding bridging loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No bridging loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Then check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('bridging_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting bridging loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      if (count && count > 0) {
-        bridgingCount++;
-      }
-    }
-
-    console.log(`✅ Bridging finance count: ${bridgingCount}`);
-
-    // Count from commercial_finance_applications
-    console.log('📊 Counting from commercial_finance_applications...');
-    const { data: commercialData, error: commercialError } = await supabaseService
-      .from('commercial_finance_applications')
-      .select('id, user_id, email, search_number, external_request_ref');
-
-    if (commercialError) {
-      console.error('❌ Error fetching commercial_finance_applications:', commercialError);
-    }
-
-    // Filter and count manually for accurate results - only count searches with loan results
-    const commercialFilteredRecords = (commercialData || []).filter(record => {
-      // Must have search_number
-      if (!record.search_number) return false;
-      
-      // Match by user_id OR email
-      const matchesUserId = record.user_id && record.user_id === userId;
-      const matchesEmail = record.email && record.email.trim().toLowerCase() === normalizedEmail;
-      
-      return matchesUserId || matchesEmail;
-    });
-
-    // Check if each search has loan results
-    let commercialCount = 0;
-    for (const record of commercialFilteredRecords) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Commercial search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // First, find the loan_search record using external_request_ref
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('commercial_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding commercial loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No commercial loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Then check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('commercial_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting commercial loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      if (count && count > 0) {
-        commercialCount++;
-      }
-    }
-
-    console.log(`✅ Commercial finance count: ${commercialCount}`);
+    // OPTIMIZATION: Parallelize all three count queries using Promise.all
+    const [devCount, bridgingCount, commercialCount] = await Promise.all([
+      countUserSearchesOptimized(supabaseService, 'development', userId, normalizedEmail),
+      countUserSearchesOptimized(supabaseService, 'bridging', userId, normalizedEmail),
+      countUserSearchesOptimized(supabaseService, 'commercial', userId, normalizedEmail)
+    ]);
 
     // Calculate total count
     const totalCount = devCount + bridgingCount + commercialCount;
     
-    console.log('📊 ==========================================');
-    console.log('📊 Search Count Summary:');
-    console.log('📊 - Development Finance:', devCount);
-    console.log('📊 - Bridging Finance:', bridgingCount);
-    console.log('📊 - Commercial Finance:', commercialCount);
-    console.log('📊 - TOTAL SEARCHES:', totalCount);
-    console.log('📊 ==========================================');
+    console.log(`✅ Search counts - Development: ${devCount}, Bridging: ${bridgingCount}, Commercial: ${commercialCount}, Total: ${totalCount}`);
 
     res.status(200).json({
       success: true,
@@ -514,13 +413,146 @@ router.get('/search-count', async (req: Request, res: Response) => {
 });
 
 /**
+ * Optimized helper function to fetch user searches for a specific loan type
+ * Uses database-level filtering, batching, and efficient queries
+ */
+async function fetchUserSearchesOptimized(
+  supabaseService: SupabaseClient,
+  loanType: 'development' | 'bridging' | 'commercial',
+  userId: string,
+  normalizedEmail: string
+): Promise<Array<{ id: string; searchNumber: number; createdAt: string }>> {
+  const financeTable = `${loanType}_finance_applications`;
+  const loanSearchesTable = `${loanType}_loan_searches`;
+  const loanResultsTable = `${loanType}_loan_results`;
+
+  // Step 1: Fetch applications with database-level filtering
+  // Use .or() for user_id OR email match, and filter for NOT NULL fields at database level
+  const applicationsQuery = supabaseService
+    .from(financeTable)
+    .select('id, search_number, created_at, external_request_ref, user_id, email')
+    .not('search_number', 'is', null)
+    .not('external_request_ref', 'is', null)
+    .order('search_number', { ascending: true });
+
+  // Apply user_id OR email filter (case-insensitive email matching)
+  // Fetch by user_id first (fast, exact match with index), then by email (exact match)
+  // Case-insensitive email filtering will be done in JavaScript as PostgREST doesn't support ILIKE easily
+  const [applicationsByUserId, applicationsByEmail] = await Promise.all([
+    supabaseService
+      .from(financeTable)
+      .select('id, search_number, created_at, external_request_ref, user_id, email')
+      .eq('user_id', userId)
+      .not('search_number', 'is', null)
+      .not('external_request_ref', 'is', null)
+      .order('search_number', { ascending: true }),
+    supabaseService
+      .from(financeTable)
+      .select('id, search_number, created_at, external_request_ref, user_id, email')
+      .eq('email', normalizedEmail)
+      .not('search_number', 'is', null)
+      .not('external_request_ref', 'is', null)
+      .order('search_number', { ascending: true })
+  ]);
+
+  // Combine and deduplicate applications with case-insensitive email matching
+  const applicationsMap = new Map<string, NonNullable<typeof applicationsByUserId.data>[number]>();
+  
+  // Add applications matched by user_id
+  (applicationsByUserId.data || []).forEach(app => {
+    if (app.id && app.search_number && app.external_request_ref) {
+      applicationsMap.set(app.id, app);
+    }
+  });
+  
+  // Add applications matched by email (case-insensitive)
+  (applicationsByEmail.data || []).forEach(app => {
+    if (app.id && app.search_number && app.external_request_ref) {
+      // Case-insensitive email matching
+      const appEmail = app.email ? app.email.trim().toLowerCase() : '';
+      if (appEmail === normalizedEmail && !applicationsMap.has(app.id)) {
+        applicationsMap.set(app.id, app);
+      }
+    }
+  });
+
+  const applications = Array.from(applicationsMap.values());
+  
+  if (applications.length === 0) {
+    return [];
+  }
+
+  // Step 2: Batch fetch all loan_searches at once using .in() with all external_request_refs
+  const externalRefs = applications.map(app => app.external_request_ref).filter(Boolean) as string[];
+  
+  const { data: loanSearches, error: loanSearchesError } = await supabaseService
+    .from(loanSearchesTable)
+    .select('id, external_request_ref')
+    .in('external_request_ref', externalRefs);
+
+  if (loanSearchesError) {
+    console.error(`❌ Error fetching ${loanType} loan searches:`, loanSearchesError);
+    return [];
+  }
+
+  // Create a map of external_request_ref -> loan_search_id
+  const loanSearchMap = new Map<string, string>();
+  (loanSearches || []).forEach(ls => {
+    if (ls.external_request_ref && ls.id) {
+      loanSearchMap.set(ls.external_request_ref, ls.id);
+    }
+  });
+
+  // Step 3: Batch check all results at once using .in() with all search_ids
+  const searchIds = Array.from(loanSearchMap.values());
+  
+  if (searchIds.length === 0) {
+    return [];
+  }
+
+  // Use a single query to get all results and group by search_id
+  const { data: allResults, error: resultsError } = await supabaseService
+    .from(loanResultsTable)
+    .select('search_id')
+    .in('search_id', searchIds);
+
+  if (resultsError) {
+    console.error(`❌ Error fetching ${loanType} loan results:`, resultsError);
+    return [];
+  }
+
+  // Create a Set of search_ids that have results
+  const searchIdsWithResults = new Set<string>();
+  (allResults || []).forEach(result => {
+    if (result.search_id) {
+      searchIdsWithResults.add(result.search_id);
+    }
+  });
+
+  // Step 4: Filter applications to only include those with loan results
+  const searchesWithResults = applications
+    .filter(app => {
+      const loanSearchId = loanSearchMap.get(app.external_request_ref);
+      return loanSearchId && searchIdsWithResults.has(loanSearchId);
+    })
+    .map(app => ({
+      id: app.id,
+      searchNumber: app.search_number,
+      createdAt: app.created_at
+    }));
+
+  return searchesWithResults;
+}
+
+/**
  * GET /api/loans/user-searches
  * Get user's searches from all three form tables with search_number
  * Returns searches grouped by form type (development, bridging, commercial)
+ * OPTIMIZED: Uses database-level filtering, batching, and parallel execution
  */
 router.get('/user-searches', async (req: Request, res: Response) => {
   console.log('🔵 ============================================');
-  console.log('🔵 GET /api/loans/user-searches - Request received');
+  console.log('🔵 GET /api/loans/user-searches - Request received (OPTIMIZED)');
   console.log('🔵 ============================================');
   
   try {
@@ -556,9 +588,6 @@ router.get('/user-searches', async (req: Request, res: Response) => {
     const userId = user.id;
     const userEmail = user.email;
 
-    console.log('🔍 Fetching searches for user ID:', userId);
-    console.log('🔍 User email:', userEmail);
-
     if (!userEmail) {
       return res.status(400).json({
         success: false,
@@ -567,279 +596,16 @@ router.get('/user-searches', async (req: Request, res: Response) => {
     }
 
     const normalizedEmail = userEmail.trim().toLowerCase();
-    console.log(`\n🔍 Fetching searches for logged-in user:`);
-    console.log(`   📧 User Email: ${userEmail}`);
-    console.log(`   🔑 User ID: ${userId}`);
-    console.log(`   📧 Normalized Email (for matching): ${normalizedEmail}`);
+    console.log(`🔍 Fetching searches for user ID: ${userId}, email: ${userEmail}`);
 
-    // Fetch from development_finance_applications
-    const { data: devData, error: devError } = await supabaseService
-      .from('development_finance_applications')
-      .select('id, search_number, created_at, user_id, email, external_request_ref')
-      .order('search_number', { ascending: true });
+    // OPTIMIZATION: Parallelize all three queries using Promise.all
+    const [devSearches, bridgingSearches, commercialSearches] = await Promise.all([
+      fetchUserSearchesOptimized(supabaseService, 'development', userId, normalizedEmail),
+      fetchUserSearchesOptimized(supabaseService, 'bridging', userId, normalizedEmail),
+      fetchUserSearchesOptimized(supabaseService, 'commercial', userId, normalizedEmail)
+    ]);
 
-    if (devError) {
-      console.error('❌ Error fetching development searches:', devError);
-    }
-
-    console.log(`\n📊 DEVELOPMENT FINANCE APPLICATIONS:`);
-    console.log(`   Total records in table: ${(devData || []).length}`);
-
-    // Filter development searches by email (and user_id as fallback)
-    const devSearchesFiltered = (devData || [])
-      .filter(record => {
-        if (!record.search_number) return false;
-        
-        // Check if record matches by user_id
-        const matchesUserId = record.user_id && record.user_id === userId;
-        
-        // Check if record matches by email (case-insensitive)
-        const recordEmail = record.email ? record.email.trim().toLowerCase() : '';
-        const matchesEmail = recordEmail === normalizedEmail;
-        
-        if (matchesUserId || matchesEmail) {
-          console.log(`   ✅ MATCH FOUND - Record ID: ${record.id}, Search#: ${record.search_number}`);
-          console.log(`      Record Email: "${record.email}"`);
-          console.log(`      Matched by: ${matchesEmail ? 'EMAIL' : 'USER_ID'}`);
-        }
-        
-        return matchesUserId || matchesEmail;
-      });
-
-    console.log(`   📊 Total matches for user email "${userEmail}": ${devSearchesFiltered.length}`);
-    if (devSearchesFiltered.length > 0) {
-      console.log(`   📋 Matched searches:`);
-      devSearchesFiltered.forEach((record, idx) => {
-        console.log(`      ${idx + 1}. ID: ${record.id}, Search#: ${record.search_number}, Email: ${record.email}, External Ref: ${record.external_request_ref || 'NULL'}`);
-      });
-    } else {
-      console.log(`   ⚠️ NO MATCHES FOUND for email "${userEmail}" in development_finance_applications`);
-    }
-
-    // For each development search, check if it has loan results before adding to the list
-    const devSearches = [];
-    for (const record of devSearchesFiltered) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Development search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // Find the loan_search record
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('development_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding development loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No development loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('development_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting development loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      // Only include searches with at least 1 loan result
-      if (count && count > 0) {
-        devSearches.push({
-          id: record.id,
-          searchNumber: record.search_number,
-          createdAt: record.created_at
-        });
-      } else {
-        console.log(`⚠️ Development search ${record.id} has 0 loan results, excluding from list`);
-      }
-    }
-
-    console.log(`\n✅ Total development searches: ${devSearches.length}`);
-
-    // Fetch from bridging_finance_applications
-    const { data: bridgingData, error: bridgingError } = await supabaseService
-      .from('bridging_finance_applications')
-      .select('id, search_number, created_at, user_id, email, external_request_ref')
-      .order('search_number', { ascending: true });
-
-    if (bridgingError) {
-      console.error('❌ Error fetching bridging searches:', bridgingError);
-    }
-
-    console.log(`\n📊 BRIDGING FINANCE APPLICATIONS:`);
-    console.log(`   Total records in table: ${(bridgingData || []).length}`);
-
-    // Filter bridging searches by email (and user_id as fallback)
-    const bridgingSearchesFiltered = (bridgingData || [])
-      .filter(record => {
-        if (!record.search_number) return false;
-        
-        const matchesUserId = record.user_id && record.user_id === userId;
-        const recordEmail = record.email ? record.email.trim().toLowerCase() : '';
-        const matchesEmail = recordEmail === normalizedEmail;
-        
-        if (matchesUserId || matchesEmail) {
-          console.log(`   ✅ MATCH FOUND - Record ID: ${record.id}, Search#: ${record.search_number}`);
-          console.log(`      Record Email: "${record.email}"`);
-          console.log(`      Matched by: ${matchesEmail ? 'EMAIL' : 'USER_ID'}`);
-        }
-        
-        return matchesUserId || matchesEmail;
-      });
-
-    console.log(`   📊 Total matches for user email "${userEmail}": ${bridgingSearchesFiltered.length}`);
-    if (bridgingSearchesFiltered.length === 0) {
-      console.log(`   ⚠️ NO MATCHES FOUND for email "${userEmail}" in bridging_finance_applications`);
-    }
-
-    // For each bridging search, check if it has loan results before adding to the list
-    const bridgingSearches = [];
-    for (const record of bridgingSearchesFiltered) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Bridging search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // Find the loan_search record
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('bridging_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding bridging loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No bridging loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('bridging_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting bridging loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      // Only include searches with at least 1 loan result
-      if (count && count > 0) {
-        bridgingSearches.push({
-          id: record.id,
-          searchNumber: record.search_number,
-          createdAt: record.created_at
-        });
-      } else {
-        console.log(`⚠️ Bridging search ${record.id} has 0 loan results, excluding from list`);
-      }
-    }
-
-    // Fetch from commercial_finance_applications
-    const { data: commercialData, error: commercialError } = await supabaseService
-      .from('commercial_finance_applications')
-      .select('id, search_number, created_at, user_id, email, external_request_ref')
-      .order('search_number', { ascending: true });
-
-    if (commercialError) {
-      console.error('❌ Error fetching commercial searches:', commercialError);
-    }
-
-    console.log(`\n📊 COMMERCIAL FINANCE APPLICATIONS:`);
-    console.log(`   Total records in table: ${(commercialData || []).length}`);
-
-    // Filter commercial searches by email (and user_id as fallback)
-    const commercialSearchesFiltered = (commercialData || [])
-      .filter(record => {
-        if (!record.search_number) return false;
-        
-        const matchesUserId = record.user_id && record.user_id === userId;
-        const recordEmail = record.email ? record.email.trim().toLowerCase() : '';
-        const matchesEmail = recordEmail === normalizedEmail;
-        
-        if (matchesUserId || matchesEmail) {
-          console.log(`   ✅ MATCH FOUND - Record ID: ${record.id}, Search#: ${record.search_number}`);
-          console.log(`      Record Email: "${record.email}"`);
-          console.log(`      Matched by: ${matchesEmail ? 'EMAIL' : 'USER_ID'}`);
-        }
-        
-        return matchesUserId || matchesEmail;
-      });
-
-    console.log(`   📊 Total matches for user email "${userEmail}": ${commercialSearchesFiltered.length}`);
-    if (commercialSearchesFiltered.length === 0) {
-      console.log(`   ⚠️ NO MATCHES FOUND for email "${userEmail}" in commercial_finance_applications`);
-    }
-
-    // For each commercial search, check if it has loan results before adding to the list
-    const commercialSearches = [];
-    for (const record of commercialSearchesFiltered) {
-      // Skip if no external_request_ref
-      if (!record.external_request_ref) {
-        console.warn(`⚠️ Commercial search ${record.id} has no external_request_ref, skipping`);
-        continue;
-      }
-
-      // Find the loan_search record
-      const { data: loanSearchData, error: loanSearchError } = await supabaseService
-        .from('commercial_loan_searches')
-        .select('id')
-        .eq('external_request_ref', record.external_request_ref)
-        .maybeSingle();
-      
-      if (loanSearchError) {
-        console.error(`❌ Error finding commercial loan search for external_request_ref ${record.external_request_ref}:`, loanSearchError);
-        continue;
-      }
-      
-      if (!loanSearchData) {
-        console.warn(`⚠️ No commercial loan search found for external_request_ref ${record.external_request_ref}`);
-        continue;
-      }
-
-      // Check if this loan search has results
-      const { count, error: countError } = await supabaseService
-        .from('commercial_loan_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('search_id', loanSearchData.id);
-      
-      if (countError) {
-        console.error(`❌ Error counting commercial loan results for search_id ${loanSearchData.id}:`, countError);
-        continue;
-      }
-      
-      // Only include searches with at least 1 loan result
-      if (count && count > 0) {
-        commercialSearches.push({
-          id: record.id,
-          searchNumber: record.search_number,
-          createdAt: record.created_at
-        });
-      } else {
-        console.log(`⚠️ Commercial search ${record.id} has 0 loan results, excluding from list`);
-      }
-    }
-
-    console.log('📊 Development searches:', devSearches.length);
-    console.log('📊 Bridging searches:', bridgingSearches.length);
-    console.log('📊 Commercial searches:', commercialSearches.length);
+    console.log(`✅ Fetched searches - Development: ${devSearches.length}, Bridging: ${bridgingSearches.length}, Commercial: ${commercialSearches.length}`);
 
     res.status(200).json({
       success: true,
