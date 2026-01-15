@@ -137,6 +137,16 @@ router.post('/', async (req: Request, res: Response) => {
       finalOriginalPurchaseDate = new Date().toISOString();
     }
 
+    // Debug logging for numeric fields to verify values received from frontend
+    console.log('🔍 Numeric field values received from frontend:', {
+      CurrentValue: CurrentValue,
+      GrossMonthlyRentalIncome: GrossMonthlyRentalIncome,
+      PurchaseCosts: PurchaseCosts,
+      PurchasePrice: PurchasePrice,
+      NetLoanRequired: NetLoanRequired,
+      MaxLoanRequired: MaxLoanRequired
+    });
+
     const brickflowRequestBody = {
       ExternalRequestRef: externalRequestRefValue,
       ExternalSearchRef: externalSearchRefValue,
@@ -474,16 +484,11 @@ router.post('/', async (req: Request, res: Response) => {
         console.log('📦 Lead status value:', formData.lead_status);
         console.log('📦 Attempting to insert into commercial_finance_applications table...');
 
-        // Create Supabase form data excluding fields that don't exist in the table
-        // Note: property_viewed, already_own_property, and purchase_price_agreed are not in commercial_finance_applications table
-        // but they will be included in GHL payload (matching bridging form behavior)
-        const { property_viewed, already_own_property, purchase_price_agreed, ...supabaseFormData } = formData;
-
-        // Store in commercial_finance_applications table
+        // Store in commercial_finance_applications table (including property_viewed, already_own_property, and purchase_price_agreed)
         // Explicitly select lead_status to verify it was saved
         const { data: storedRecord, error: storeError } = await storageData.supabaseService
           .from('commercial_finance_applications')
-          .insert(supabaseFormData)
+          .insert(formData)
           .select('*, lead_status')
           .single();
 
