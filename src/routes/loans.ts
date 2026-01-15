@@ -630,6 +630,108 @@ router.get('/user-searches', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/loans/search/:searchId/:formType
+ * Get full search data for editing a specific search
+ * formType: 'development' | 'bridging' | 'commercial'
+ */
+router.get('/search/:searchId/:formType', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 GET /api/loans/search - Request received (for editing)');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { searchId, formType } = req.params;
+    
+    // Verify user
+    const { data: { user }, error: userError } = await supabaseService.auth.getUser(token);
+    
+    if (userError || !user) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    console.log('🔍 Fetching search data for ID:', searchId);
+    console.log('🔍 Form type:', formType);
+
+    // Determine which table to query based on form type
+    let tableName = '';
+    if (formType === 'development') {
+      tableName = 'development_finance_applications';
+    } else if (formType === 'bridging') {
+      tableName = 'bridging_finance_applications';
+    } else if (formType === 'commercial') {
+      tableName = 'commercial_finance_applications';
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid form type. Must be development, bridging, or commercial'
+      });
+    }
+
+    // Fetch the search record - verify it belongs to the user
+    const { data: searchRecord, error: searchError } = await supabaseService
+      .from(tableName)
+      .select('*')
+      .eq('id', searchId)
+      .single();
+
+    if (searchError) {
+      console.error('❌ Error fetching search data:', searchError);
+      return res.status(404).json({
+        success: false,
+        error: 'Search not found'
+      });
+    }
+
+    // Verify the search belongs to the current user (by user_id or email)
+    const userEmail = user.email?.trim().toLowerCase();
+    const searchEmail = searchRecord.email?.trim().toLowerCase();
+    
+    if (searchRecord.user_id !== user.id && searchEmail !== userEmail) {
+      console.error('❌ Unauthorized: Search does not belong to user');
+      return res.status(403).json({
+        success: false,
+        error: 'Unauthorized: This search does not belong to you'
+      });
+    }
+
+    console.log('✅ Successfully fetched search data for editing');
+
+    res.status(200).json({
+      success: true,
+      data: searchRecord
+    });
+
+  } catch (error: any) {
+    console.error('❌ Server error fetching search data:', error.message);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
  * GET /api/loans/search-results/:searchId/:formType/counts
  * Get counts of loan results by lender type for a specific search
  * formType: 'development' | 'bridging' | 'commercial'
