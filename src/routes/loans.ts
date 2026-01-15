@@ -1931,4 +1931,187 @@ router.get('/shared-with-me', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * GET /api/loans/share-details/:loanId
+ * Get loan and search details for share message
+ * Query params: formType, searchId
+ */
+router.get('/share-details/:loanId', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 GET /api/loans/share-details/:loanId - Request received');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { loanId } = req.params;
+    const { formType, searchId } = req.query;
+    
+    // Verify user
+    const { data: { user }, error: userError } = await supabaseService.auth.getUser(token);
+    
+    if (userError || !user) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    // Validate required params
+    if (!loanId || !formType || !searchId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required parameters: loanId, formType, and searchId'
+      });
+    }
+
+    // Determine table names based on form type
+    let loanTableName = '';
+    let financeAppTableName = '';
+    
+    if (formType === 'development') {
+      loanTableName = 'development_loan_results';
+      financeAppTableName = 'development_finance_applications';
+    } else if (formType === 'bridging') {
+      loanTableName = 'bridging_loan_results';
+      financeAppTableName = 'bridging_finance_applications';
+    } else if (formType === 'commercial') {
+      loanTableName = 'commercial_loan_results';
+      financeAppTableName = 'commercial_finance_applications';
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid form type'
+      });
+    }
+
+    // Fetch loan details with appropriate columns based on form type
+    let loanQuery;
+    if (formType === 'development') {
+      loanQuery = supabaseService
+        .from(loanTableName)
+        .select('id, gross_loan, interest_rate')
+        .eq('id', loanId)
+        .single();
+    } else if (formType === 'bridging') {
+      loanQuery = supabaseService
+        .from(loanTableName)
+        .select('id, gross_loan, loan_interest')
+        .eq('id', loanId)
+        .single();
+    } else {
+      // commercial
+      loanQuery = supabaseService
+        .from(loanTableName)
+        .select('id, gross_loan, interest_rate, loan_to_value')
+        .eq('id', loanId)
+        .single();
+    }
+
+    const { data: loan, error: loanError } = await loanQuery;
+
+    if (loanError || !loan) {
+      console.error('❌ Error fetching loan:', loanError);
+      return res.status(404).json({
+        success: false,
+        error: 'Loan not found'
+      });
+    }
+
+    // Fetch finance application details using searchId (which is finance_applications.id)
+    // Use form-type specific column selection since tables have different columns:
+    // - development_finance_applications: has gdv, loan_term (NO current_value)
+    // - bridging_finance_applications: has gdv, current_value, loan_term (all three)
+    // - commercial_finance_applications: has current_value, loan_term (NO gdv)
+    let financeAppQuery;
+    if (formType === 'development') {
+      financeAppQuery = supabaseService
+        .from(financeAppTableName)
+        .select('id, gdv, loan_term')
+        .eq('id', searchId)
+        .single();
+    } else if (formType === 'bridging') {
+      financeAppQuery = supabaseService
+        .from(financeAppTableName)
+        .select('id, gdv, current_value, loan_term')
+        .eq('id', searchId)
+        .single();
+    } else {
+      // commercial
+      financeAppQuery = supabaseService
+        .from(financeAppTableName)
+        .select('id, current_value, loan_term')
+        .eq('id', searchId)
+        .single();
+    }
+
+    const { data: financeApp, error: financeAppError } = await financeAppQuery;
+
+    if (financeAppError || !financeApp) {
+      console.error('❌ Error fetching finance application:', financeAppError);
+      return res.status(404).json({
+        success: false,
+        error: 'Finance application not found'
+      });
+    }
+
+    console.log('✅ Share details fetched successfully');
+
+    // Extract interest rate based on form type
+    let interestRate = null;
+    if (formType === 'bridging') {
+      interestRate = (loan as any).loan_interest;
+    } else {
+      interestRate = (loan as any).interest_rate;
+    }
+
+    // Extract loan to value (only available for commercial)
+    const loanToValue = (loan as any).loan_to_value || null;
+
+    // Extract gdv and currentValue based on form type
+    // development: uses gdv for LTV calculation
+    // bridging: uses current_value for LTV calculation (also has gdv)
+    // commercial: uses loan_to_value from loan results (also has current_value)
+    const gdv = (financeApp as any).gdv || null;
+    const currentValue = (financeApp as any).current_value || null;
+
+    res.status(200).json({
+      success: true,
+      loan: {
+        grossLoan: loan.gross_loan,
+        interestRate: interestRate,
+        loanToValue: loanToValue
+      },
+      search: {
+        gdv: gdv,
+        currentValue: currentValue,
+        loanTerm: financeApp.loan_term
+      }
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in loans/share-details route:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Internal server error'
+    });
+  }
+});
+
 export default router;
