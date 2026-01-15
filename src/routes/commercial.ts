@@ -284,8 +284,9 @@ router.post('/', async (req: Request, res: Response) => {
       LandOrProperty: LandOrProperty,
       LoanTerm: LoanTerm,
       GDV: GDV,
-      UserId: UserId,
       SourcePage: SourcePage,
+      // User ID from logged in user
+      UserId: UserId,
       // API response data for storage
       brickflowData: brickflowData
     };
