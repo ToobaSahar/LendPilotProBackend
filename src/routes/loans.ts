@@ -422,7 +422,7 @@ async function fetchUserSearchesOptimized(
   loanType: 'development' | 'bridging' | 'commercial',
   userId: string,
   normalizedEmail: string
-): Promise<Array<{ id: string; searchNumber: number; createdAt: string; projectName: string | null }>> {
+): Promise<Array<{ id: string; searchNumber: number; createdAt: string; projectName: string | null; propertyLocation: string | null }>> {
   const financeTable = `${loanType}_finance_applications`;
   const loanSearchesTable = `${loanType}_loan_searches`;
   const loanResultsTable = `${loanType}_loan_results`;
@@ -431,7 +431,7 @@ async function fetchUserSearchesOptimized(
   // Use .or() for user_id OR email match, and filter for NOT NULL fields at database level
   const applicationsQuery = supabaseService
     .from(financeTable)
-    .select('id, search_number, created_at, external_request_ref, user_id, email, project_name')
+    .select('id, search_number, created_at, external_request_ref, user_id, email, project_name, property_location')
     .not('search_number', 'is', null)
     .not('external_request_ref', 'is', null)
     .order('search_number', { ascending: true });
@@ -442,14 +442,14 @@ async function fetchUserSearchesOptimized(
   const [applicationsByUserId, applicationsByEmail] = await Promise.all([
     supabaseService
       .from(financeTable)
-      .select('id, search_number, created_at, external_request_ref, user_id, email, project_name')
+      .select('id, search_number, created_at, external_request_ref, user_id, email, project_name, property_location')
       .eq('user_id', userId)
       .not('search_number', 'is', null)
       .not('external_request_ref', 'is', null)
       .order('search_number', { ascending: true }),
     supabaseService
       .from(financeTable)
-      .select('id, search_number, created_at, external_request_ref, user_id, email, project_name')
+      .select('id, search_number, created_at, external_request_ref, user_id, email, project_name, property_location')
       .eq('email', normalizedEmail)
       .not('search_number', 'is', null)
       .not('external_request_ref', 'is', null)
@@ -541,7 +541,8 @@ async function fetchUserSearchesOptimized(
       id: app.id,
       searchNumber: app.search_number,
       createdAt: app.created_at,
-      projectName: app.project_name || null
+      projectName: app.project_name || null,
+      propertyLocation: (app as any).property_location || null
     }));
 
   return searchesWithResults;
