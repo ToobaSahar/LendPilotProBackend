@@ -2036,27 +2036,27 @@ router.get('/share-details/:loanId', async (req: Request, res: Response) => {
 
     // Fetch finance application details using searchId (which is finance_applications.id)
     // Use form-type specific column selection since tables have different columns:
-    // - development_finance_applications: has gdv, loan_term (NO current_value)
-    // - bridging_finance_applications: has gdv, current_value, loan_term (all three)
-    // - commercial_finance_applications: has current_value, loan_term (NO gdv)
+    // - development_finance_applications: has gdv, loan_term, property_class, property_location (NO current_value)
+    // - bridging_finance_applications: has gdv, current_value, loan_term, property_class, property_location (all)
+    // - commercial_finance_applications: has current_value, loan_term, current_property_type, property_location (NO gdv)
     let financeAppQuery;
     if (formType === 'development') {
       financeAppQuery = supabaseService
         .from(financeAppTableName)
-        .select('id, gdv, loan_term')
+        .select('id, gdv, loan_term, property_class, property_location')
         .eq('id', searchId)
         .single();
     } else if (formType === 'bridging') {
       financeAppQuery = supabaseService
         .from(financeAppTableName)
-        .select('id, gdv, current_value, loan_term')
+        .select('id, gdv, current_value, loan_term, property_class, property_location, use_case')
         .eq('id', searchId)
         .single();
     } else {
       // commercial
       financeAppQuery = supabaseService
         .from(financeAppTableName)
-        .select('id, current_value, loan_term')
+        .select('id, current_value, loan_term, current_property_type, property_location')
         .eq('id', searchId)
         .single();
     }
@@ -2091,6 +2091,22 @@ router.get('/share-details/:loanId', async (req: Request, res: Response) => {
     const gdv = (financeApp as any).gdv || null;
     const currentValue = (financeApp as any).current_value || null;
 
+    // Extract property type based on form type
+    // development/bridging: uses property_class
+    // commercial: uses current_property_type
+    let propertyType = null;
+    if (formType === 'commercial') {
+      propertyType = (financeApp as any).current_property_type || null;
+    } else {
+      propertyType = (financeApp as any).property_class || null;
+    }
+
+    // Extract property location (same column name for all form types)
+    const propertyLocation = (financeApp as any).property_location || null;
+
+    // Extract exit strategy (use_case) only for bridging forms
+    const exitStrategy = formType === 'bridging' ? ((financeApp as any).use_case || null) : null;
+
     res.status(200).json({
       success: true,
       loan: {
@@ -2101,7 +2117,10 @@ router.get('/share-details/:loanId', async (req: Request, res: Response) => {
       search: {
         gdv: gdv,
         currentValue: currentValue,
-        loanTerm: financeApp.loan_term
+        loanTerm: financeApp.loan_term,
+        propertyType: propertyType,
+        propertyLocation: propertyLocation,
+        exitStrategy: exitStrategy
       }
     });
 
