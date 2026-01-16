@@ -2329,4 +2329,87 @@ router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Resp
   }
 });
 
+/**
+ * GET /api/loans/development-deal-essentials/:searchId
+ * Get development finance deal input essentials for the Deal Input Essentials summary
+ */
+router.get('/development-deal-essentials/:searchId', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 GET /api/loans/development-deal-essentials/:searchId - Request received');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { data: { user }, error: authError } = await supabaseService.auth.getUser(token);
+    
+    if (authError || !user) {
+      console.error('❌ Auth error:', authError);
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    const { searchId } = req.params;
+
+    if (!searchId) {
+      return res.status(400).json({
+        success: false,
+        error: 'searchId is required'
+      });
+    }
+
+    // Fetch development finance application data with fields needed for profit calculation
+    // Profit = GDV - Purchase Price - Total Build Cost
+    const { data: developmentApp, error: developmentError } = await supabaseService
+      .from('development_finance_applications')
+      .select('purchase_price, gdv, total_build_cost')
+      .eq('id', searchId)
+      .single();
+
+    if (developmentError || !developmentApp) {
+      console.error('❌ Error fetching development deal essentials:', developmentError);
+      return res.status(404).json({
+        success: false,
+        error: 'Development finance application not found'
+      });
+    }
+
+    console.log('✅ Development deal essentials fetched successfully');
+
+    res.status(200).json({
+      success: true,
+      data: {
+        purchase_price: developmentApp.purchase_price,
+        gdv: developmentApp.gdv,
+        total_build_cost: developmentApp.total_build_cost
+      }
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in loans/development-deal-essentials route:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Internal server error'
+    });
+  }
+});
+
 export default router;

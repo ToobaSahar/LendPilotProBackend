@@ -265,9 +265,10 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
-      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
+      // User ID from logged in user
+      UserId: UserId,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -854,9 +855,10 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
-      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
+      // User ID from logged in user
+      UserId: UserId,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -1393,9 +1395,10 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       GDV: GDV,
-      UserId: UserId,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
+      // User ID from logged in user
+      UserId: UserId,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -1746,6 +1749,9 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       AlreadyOwnProperty,         // string - 'yes' or 'no'
       PurchasePriceAgreed,        // string - 'yes' or 'no'
       GDV,                        // decimal - Gross Development Value
+      ContingencyIncluded,        // boolean - contingency included flag
+      ContingencyPercentage,      // decimal - contingency percentage
+      CalculatedContingencyValue, // decimal - calculated contingency value
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -1998,9 +2004,14 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       GDV: GDV,
-      UserId: UserId,
+      // Contingency fields
+      ContingencyIncluded: ContingencyIncluded,
+      ContingencyPercentage: ContingencyPercentage,
+      CalculatedContingencyValue: CalculatedContingencyValue,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
+      // User ID from logged in user
+      UserId: UserId,
       // API response data for storage
       brickflowData: brickflowData
     };
@@ -2169,6 +2180,10 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           // GDV field
           gdv: toDecimal(storageData.GDV),
+          // Contingency fields
+          contingency_included: toBool(storageData.ContingencyIncluded),
+          contingency_percentage: toDecimal(storageData.ContingencyPercentage),
+          calculated_contingency_value: toDecimal(storageData.CalculatedContingencyValue),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
