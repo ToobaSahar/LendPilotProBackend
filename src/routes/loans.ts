@@ -1318,7 +1318,7 @@ router.post('/apply', async (req: Request, res: Response) => {
     // First, verify the loan exists and belongs to the user's search
     const { data: loan, error: loanError } = await supabaseService
       .from(tableName)
-      .select('id, search_id, user_id')
+      .select('id, search_id, user_id, gross_loan')
       .eq('id', loanId)
       .single();
 
@@ -1377,11 +1377,15 @@ router.post('/apply', async (req: Request, res: Response) => {
     const ghlWebhookUrl = 'https://services.leadconnectorhq.com/hooks/DMvsS7oDcIR5MdEUhoGY/webhook-trigger/643e96d4-c72f-4b87-a750-07b700325737';
     
     try {
+      // Calculate gross loan fee (gross_loan * 0.02)
+      const grossLoanFee = loan.gross_loan ? loan.gross_loan * 0.02 : null;
+      
       const ghlPayload = {
         full_name: full_name || '',
         email: email || '',
         contact: phone || '',
-        loan_reference: loanId
+        loan_reference: loanId,
+        gross_loan_fee: grossLoanFee
       };
 
       console.log('📤 Sending data to GHL webhook:', ghlPayload);
@@ -2229,6 +2233,95 @@ router.get('/share-details/:loanId', async (req: Request, res: Response) => {
 
   } catch (error: any) {
     console.error('❌ Error in loans/share-details route:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/loans/bridging-deal-essentials/:searchId
+ * Get bridging finance deal input essentials for the Deal Input Essentials summary
+ */
+router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 GET /api/loans/bridging-deal-essentials/:searchId - Request received');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { data: { user }, error: authError } = await supabaseService.auth.getUser(token);
+    
+    if (authError || !user) {
+      console.error('❌ Auth error:', authError);
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    const { searchId } = req.params;
+
+    if (!searchId) {
+      return res.status(400).json({
+        success: false,
+        error: 'searchId is required'
+      });
+    }
+
+    // Fetch bridging finance application data with all cost fields needed for profit calculation
+    const { data: bridgingApp, error: bridgingError } = await supabaseService
+      .from('bridging_finance_applications')
+      .select('purchase_price, gdv, estimated_spending, use_case, purchase_costs, land_total_other_costs, build_refurbishment_costs, current_value, net_loan_required, max_loan_available')
+      .eq('id', searchId)
+      .single();
+
+    if (bridgingError || !bridgingApp) {
+      console.error('❌ Error fetching bridging deal essentials:', bridgingError);
+      return res.status(404).json({
+        success: false,
+        error: 'Bridging finance application not found'
+      });
+    }
+
+    console.log('✅ Bridging deal essentials fetched successfully');
+
+    res.status(200).json({
+      success: true,
+      data: {
+        purchase_price: bridgingApp.purchase_price,
+        gdv: bridgingApp.gdv,
+        estimated_spending: bridgingApp.estimated_spending,
+        use_case: bridgingApp.use_case,
+        purchase_costs: bridgingApp.purchase_costs,
+        land_total_other_costs: bridgingApp.land_total_other_costs,
+        build_refurbishment_costs: bridgingApp.build_refurbishment_costs,
+        current_value: bridgingApp.current_value,
+        net_loan_required: bridgingApp.net_loan_required,
+        max_loan_available: bridgingApp.max_loan_available
+      }
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in loans/bridging-deal-essentials route:', error);
     res.status(500).json({
       success: false,
       error: error.message || 'Internal server error'
