@@ -54,6 +54,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       AlreadyOwnProperty,         // string - 'yes' or 'no'
       PurchasePriceAgreed,        // string - 'yes' or 'no'
       Bmv,                        // string - 'yes' or 'no' - Below Market Value purchase
+      LenderOrBorrower,           // string - 'lender' or 'borrower' - who funds the works
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -267,6 +268,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       Bmv: Bmv,
+      LenderOrBorrower: LenderOrBorrower,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // User ID from logged in user
@@ -431,6 +433,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           bmv: normalizeYesNo(storageData.Bmv),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
@@ -649,6 +652,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       AlreadyOwnProperty,         // string - 'yes' or 'no'
       PurchasePriceAgreed,        // string - 'yes' or 'no'
       Bmv,                        // string - 'yes' or 'no' - Below Market Value purchase
+      LenderOrBorrower,           // string - 'lender' or 'borrower' - who funds the works
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -860,6 +864,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
       Bmv: Bmv,
+      LenderOrBorrower: LenderOrBorrower,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // User ID from logged in user
@@ -1023,6 +1028,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           bmv: normalizeYesNo(storageData.Bmv),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
@@ -1234,6 +1240,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       PurchasePriceAgreed,        // string - 'yes' or 'no'
       Bmv,                        // string - 'yes' or 'no' - Below Market Value purchase
       GDV,                        // decimal - Gross Development Value
+      LenderOrBorrower,           // string - 'lender' or 'borrower' - who funds the works
       UserId = null,              // User ID from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -1403,6 +1410,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       PurchasePriceAgreed: PurchasePriceAgreed,
       Bmv: Bmv,
       GDV: GDV,
+      LenderOrBorrower: LenderOrBorrower,
       // Source page for GHL webhook routing
       SourcePage: SourcePage,
       // User ID from logged in user
@@ -1539,6 +1547,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           bmv: normalizeYesNo(storageData.Bmv),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // GDV field
           gdv: toDecimal(storageData.GDV),
           // Lead status (calculated based on conditions)
@@ -1740,6 +1749,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       PropertyClass,
       RefurbishmentLevel,
       BuildCosts,
+      LenderOrBorrower,           // string - 'lender' or 'borrower' - who funds the works
       PurchasePrice,
       PurchaseCosts,
       EstimatedEndValueOfProperty,
@@ -1996,6 +2006,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       PropertyClass: PropertyClass,
       RefurbishmentLevel: RefurbishmentLevel,
       BuildCosts: BuildCosts,
+      LenderOrBorrower: LenderOrBorrower,
       PurchasePrice: PurchasePrice,
       PurchaseCosts: PurchaseCosts,
       EstimatedEndValueOfProperty: EstimatedEndValueOfProperty,
@@ -2173,6 +2184,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           // Refurbishment specific fields
           refurbishment_level: normalizeRefurbishmentLevelForDB(storageData.RefurbishmentLevel),
           build_refurbishment_costs: toDecimal(storageData.BuildCosts),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // Additional fields for refurbishment use case
           estimated_end_value: toDecimal(storageData.EstimatedEndValueOfProperty),
           original_purchase_date: storageData.OriginalPurchaseDate 
