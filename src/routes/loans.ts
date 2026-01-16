@@ -2290,7 +2290,7 @@ router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Resp
     // Fetch bridging finance application data with all cost fields needed for profit calculation
     const { data: bridgingApp, error: bridgingError } = await supabaseService
       .from('bridging_finance_applications')
-      .select('purchase_price, gdv, estimated_spending, use_case, purchase_costs, land_total_other_costs, build_refurbishment_costs, current_value, net_loan_required, max_loan_available')
+      .select('purchase_price, gdv, estimated_spending, use_case, purchase_costs, land_total_other_costs, build_refurbishment_costs, current_value, net_loan_required, max_loan_available, estimated_end_value')
       .eq('id', searchId)
       .single();
 
@@ -2316,7 +2316,8 @@ router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Resp
         build_refurbishment_costs: bridgingApp.build_refurbishment_costs,
         current_value: bridgingApp.current_value,
         net_loan_required: bridgingApp.net_loan_required,
-        max_loan_available: bridgingApp.max_loan_available
+        max_loan_available: bridgingApp.max_loan_available,
+        estimated_end_value: bridgingApp.estimated_end_value
       }
     });
 
@@ -2405,6 +2406,92 @@ router.get('/development-deal-essentials/:searchId', async (req: Request, res: R
 
   } catch (error: any) {
     console.error('❌ Error in loans/development-deal-essentials route:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/loans/commercial-deal-essentials/:searchId
+ * Get commercial finance deal input essentials for the Deal Input Essentials summary
+ */
+router.get('/commercial-deal-essentials/:searchId', async (req: Request, res: Response) => {
+  console.log('🔵 ============================================');
+  console.log('🔵 GET /api/loans/commercial-deal-essentials/:searchId - Request received');
+  console.log('🔵 ============================================');
+  
+  try {
+    if (!supabaseService) {
+      console.error('❌ Supabase service not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Supabase service not configured'
+      });
+    }
+
+    // Get user ID from Authorization header
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authorization token required'
+      });
+    }
+
+    const token = authHeader.substring(7);
+    const { data: { user }, error: authError } = await supabaseService.auth.getUser(token);
+    
+    if (authError || !user) {
+      console.error('❌ Auth error:', authError);
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired token'
+      });
+    }
+
+    const { searchId } = req.params;
+
+    if (!searchId) {
+      return res.status(400).json({
+        success: false,
+        error: 'searchId is required'
+      });
+    }
+
+    // Fetch commercial finance application data with fields needed for Deal Input Essentials
+    // Fields: purchase_costs, purchase_price, gross_monthly_rental_income, own_or_purchase, current_value, mortgage_term
+    const { data: commercialApp, error: commercialError } = await supabaseService
+      .from('commercial_finance_applications')
+      .select('purchase_costs, purchase_price, gross_monthly_rental_income, own_or_purchase, current_value, mortgage_term')
+      .eq('id', searchId)
+      .single();
+
+    if (commercialError || !commercialApp) {
+      console.error('❌ Error fetching commercial deal essentials:', commercialError);
+      return res.status(404).json({
+        success: false,
+        error: 'Commercial finance application not found'
+      });
+    }
+
+    console.log('✅ Commercial deal essentials fetched successfully');
+
+    res.status(200).json({
+      success: true,
+      data: {
+        purchase_costs: commercialApp.purchase_costs,
+        purchase_price: commercialApp.purchase_price,
+        gross_monthly_rental_income: commercialApp.gross_monthly_rental_income,
+        own_or_purchase: commercialApp.own_or_purchase,
+        current_value: commercialApp.current_value,
+        mortgage_term: commercialApp.mortgage_term
+      }
+    });
+
+  } catch (error: any) {
+    console.error('❌ Error in loans/commercial-deal-essentials route:', error);
     res.status(500).json({
       success: false,
       error: error.message || 'Internal server error'
