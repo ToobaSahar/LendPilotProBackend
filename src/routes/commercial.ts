@@ -52,6 +52,7 @@ router.post('/', async (req: Request, res: Response) => {
       ProjectName,
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      LenderOrBorrower,           // string - works funded by borrower or lender
       PropertyViewed,             // string - 'yes' or 'no'
       AlreadyOwnProperty,         // string - 'yes' or 'no'
       PurchasePriceAgreed,        // string - 'yes' or 'no'
@@ -288,6 +289,7 @@ router.post('/', async (req: Request, res: Response) => {
       ProjectName: ProjectName,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      LenderOrBorrower: LenderOrBorrower,
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
@@ -461,6 +463,7 @@ router.post('/', async (req: Request, res: Response) => {
           // New project readiness fields
           has_property_deal: normalizeHasPropertyDeal(storageData.HasPropertyDeal),
           target_timeframe: toString(storageData.TargetTimeframe),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // Property readiness fields
           property_viewed: normalizeYesNo(storageData.PropertyViewed),
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
