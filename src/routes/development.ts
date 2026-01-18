@@ -56,6 +56,7 @@ router.post('/search', async (req: Request, res: Response) => {
       ContingencyIncluded,        // boolean - contingency included flag
       HasPropertyDeal,            // string - new project readiness field
       TargetTimeframe,            // string - new project readiness field
+      LenderOrBorrower,           // string - 'lender' or 'borrower' - who funds the works
       UserId = null,              // string - user_id from logged in user (optional, defaults to null)
       SourcePage = 'home'         // string - source page identifier for GHL webhook routing (defaults to 'home' for backward compatibility)
     } = req.body;
@@ -448,6 +449,7 @@ router.post('/search', async (req: Request, res: Response) => {
       ContingencyIncluded: ContingencyIncluded,
       HasPropertyDeal: HasPropertyDeal,
       TargetTimeframe: TargetTimeframe,
+      LenderOrBorrower: LenderOrBorrower,
       // User ID from logged in user
       UserId: UserId,
       // Source page for GHL webhook routing
@@ -544,6 +546,7 @@ router.post('/search', async (req: Request, res: Response) => {
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
           has_property_deal: normalizeHasPropertyDeal(storageData.HasPropertyDeal),
           target_timeframe: toString(storageData.TargetTimeframe),
+          lender_or_borrower: toString(storageData.LenderOrBorrower),
           // Lead status (calculated based on conditions)
           // Use normalized values for consistency with what's stored in database
           lead_status: (() => {
