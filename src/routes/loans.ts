@@ -790,12 +790,14 @@ router.get('/search-results/:searchId/:formType/counts', async (req: Request, re
       });
     }
 
-    // First, get the search record to find the search_id
+    // First, get the search record (finance application) to find the search_id
+    // Filter by user_id to ensure it belongs to the signed-in user
     const formTableName = `${formType}_finance_applications`;
     const { data: searchRecord, error: searchError } = await supabaseService
       .from(formTableName)
       .select('id, external_request_ref')
       .eq('id', searchId)
+      .eq('user_id', user.id)
       .single();
 
     if (searchError || !searchRecord) {
@@ -806,15 +808,42 @@ router.get('/search-results/:searchId/:formType/counts', async (req: Request, re
       });
     }
 
-    // Now find the loan search record using external_request_ref
+    // Determine the foreign key column name based on form type
+    const financeIdColumn = `${formType}_finance_id`;
+
+    // Now find the loan search record using the foreign key relationship
+    // Filter by user_id to ensure it belongs to the signed-in user
     const loanSearchTableName = `${formType}_loan_searches`;
     const { data: loanSearch, error: loanSearchError } = await supabaseService
       .from(loanSearchTableName)
       .select('id, external_request_ref')
-      .eq('external_request_ref', searchRecord.external_request_ref)
+      .eq(financeIdColumn, searchRecord.id)
+      .eq('user_id', user.id)
       .single();
 
+    // If not found by foreign key, try fallback to external_request_ref
+    let loanSearchFinal: { id: string; external_request_ref: string | null } | null = loanSearch;
     if (loanSearchError || !loanSearch) {
+      console.log('⚠️ Loan search not found by foreign key, trying external_request_ref');
+      const { data: loanSearchByRef, error: loanSearchByRefError } = await supabaseService
+        .from(loanSearchTableName)
+        .select('id, external_request_ref')
+        .eq('external_request_ref', searchRecord.external_request_ref)
+        .eq('user_id', user.id)
+        .single();
+      
+      if (loanSearchByRefError || !loanSearchByRef) {
+        console.log('⚠️ No loan search found for this application');
+        return res.status(200).json({
+          success: true,
+          counts: { Bank: 0, 'Non-Bank': 0 }
+        });
+      }
+      loanSearchFinal = loanSearchByRef;
+    }
+
+    // Ensure we have a valid loan search before proceeding
+    if (!loanSearchFinal) {
       console.log('⚠️ No loan search found for this application');
       return res.status(200).json({
         success: true,
@@ -822,35 +851,40 @@ router.get('/search-results/:searchId/:formType/counts', async (req: Request, re
       });
     }
 
-    // Get count for Bank loans
-    // Bank loans are all loans that are not Non-Bank
-    const { count: bankCount, error: bankError } = await supabaseService
+    // First, get the total count of ALL loan results for this search and user
+    // This ensures we capture all records including those with NULL lender_name
+    const { count: totalCount, error: totalError } = await supabaseService
       .from(tableName)
       .select('*', { count: 'exact', head: true })
-      .eq('search_id', loanSearch.id)
-      .neq('lender_name', 'Non-Bank');
+      .eq('search_id', loanSearchFinal.id)
+      .eq('user_id', user.id);
 
-    if (bankError) {
-      console.error('❌ Error fetching Bank count:', bankError);
+    if (totalError) {
+      console.error('❌ Error fetching total count:', totalError);
     }
 
-    // Get count for Non-Bank loans
+    // Get count for Non-Bank loans (exact match)
     const { count: nonBankCount, error: nonBankError } = await supabaseService
       .from(tableName)
       .select('*', { count: 'exact', head: true })
-      .eq('search_id', loanSearch.id)
+      .eq('search_id', loanSearchFinal.id)
+      .eq('user_id', user.id)
       .eq('lender_name', 'Non-Bank');
 
     if (nonBankError) {
       console.error('❌ Error fetching Non-Bank count:', nonBankError);
     }
 
-    console.log('✅ Counts - Bank:', bankCount || 0, ', Non-Bank:', nonBankCount || 0);
+    // Bank loans = Total - Non-Bank
+    // This ensures we capture all records including NULL lender_name values
+    const bankCount = (totalCount || 0) - (nonBankCount || 0);
+
+    console.log('✅ Counts - Total:', totalCount || 0, ', Bank:', bankCount, ', Non-Bank:', nonBankCount || 0);
 
     res.status(200).json({
       success: true,
       counts: {
-        Bank: bankCount || 0,
+        Bank: Math.max(0, bankCount),
         'Non-Bank': nonBankCount || 0
       }
     });
