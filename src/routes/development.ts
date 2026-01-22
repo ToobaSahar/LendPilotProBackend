@@ -29,11 +29,9 @@ router.post('/search', async (req: Request, res: Response) => {
       PurchasePrice,           // decimal - from "Purchase Price"
       PurchaseCosts,            // decimal - from "Purchase Costs"
       OwnOrPurchase,            // string - from "Own or Purchase"
-      LandCosts,                // decimal - from "Land Costs"
       BuildCost,                 // decimal - from "Build Cost"
       GDV,                      // decimal - from "GDV"
       BuildTerm,                 // int - from "Build Term (months)"
-      AdditionalOngoingCosts,    // decimal - from "Additional Ongoing Costs"
       LoanTerm,                  // int - from "Loan Term (months)"
       MaxLoanRequired,           // bool - from "Max. loan"
       NetLoanRequired,           // decimal - from "Net Loan Required"
@@ -87,7 +85,6 @@ router.post('/search', async (req: Request, res: Response) => {
     // Validate all required fields with proper types
     const validations = [
       validateNumeric(PurchasePrice, 'PurchasePrice'),
-      validateNumeric(LandCosts, 'LandCosts'),
       validateNumeric(BuildCost, 'BuildCost'),
       validateNumeric(PurchaseCosts, 'PurchaseCosts'),
       validateNumeric(GDV, 'GDV'),
@@ -215,12 +212,10 @@ router.post('/search', async (req: Request, res: Response) => {
       ExternalRequestRef: externalRequestRefValue,        // string - REQUIRED by API (non-empty)
       ExternalSearchRef: externalSearchRefValue,         // string - REQUIRED by API (non-empty)
       PurchasePrice: toDecimal(PurchasePrice),                   // decimal
-      LandCosts: toDecimal(LandCosts),                            // decimal
       BuildCost: toDecimal(BuildCost),                            // decimal
       PurchaseCosts: toDecimal(PurchaseCosts),                   // decimal
       PropertyLocation: toString(PropertyLocation),               // string (required by API)
       PropertyClass: toString(PropertyClass),                     // string (required by API)
-      AdditionalOngoingCosts: toDecimal(AdditionalOngoingCosts), // decimal
       GDV: toDecimal(GDV),                                        // decimal
       BuildTerm: toInt(BuildTerm),                               // int
       OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),      // string - must be "Own" or "purchasing"
@@ -420,12 +415,10 @@ router.post('/search', async (req: Request, res: Response) => {
       externalRequestRefValue: externalRequestRefValue,
       externalSearchRefValue: externalSearchRefValue,
       PurchasePrice: PurchasePrice,
-      LandCosts: LandCosts,
       BuildCost: BuildCost,
       PurchaseCosts: PurchaseCosts,
       PropertyLocation: PropertyLocation,
       PropertyClass: PropertyClass,
-      AdditionalOngoingCosts: AdditionalOngoingCosts,
       GDV: GDV,
       BuildTerm: BuildTerm,
       OwnOrPurchase: OwnOrPurchase,
@@ -524,10 +517,8 @@ router.post('/search', async (req: Request, res: Response) => {
           own_or_purchase: normalizeOwnOrPurchase(storageData.OwnOrPurchase),
           // Financial details
           purchase_price: toDecimal(storageData.PurchasePrice),
-          land_costs: toDecimal(storageData.LandCosts),
           build_cost: toDecimal(storageData.BuildCost),
           purchase_costs: toDecimal(storageData.PurchaseCosts),
-          additional_ongoing_costs: toDecimal(storageData.AdditionalOngoingCosts),
           gdv: toDecimal(storageData.GDV),
           contingency_included: toBool(storageData.ContingencyIncluded),
           contingency_percentage: toDecimal(storageData.ContingencyPercentage),
