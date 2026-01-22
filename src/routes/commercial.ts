@@ -397,6 +397,15 @@ router.post('/', async (req: Request, res: Response) => {
           return null;
         };
 
+        // Normalize LoanRepaymentType for Supabase - convert "Capital&Interest" to "CapitalAndInterest"
+        const normalizeLoanRepaymentTypeForSupabase = (value: any): string | null => {
+          if (!value) return null;
+          const normalized = String(value).trim();
+          // Convert "Capital&Interest" to "CapitalAndInterest" for Supabase constraint
+          if (normalized === 'Capital&Interest') return 'CapitalAndInterest';
+          return normalized;
+        };
+
         // Calculate lead status before creating formData object
         // Use normalized values to ensure correct matching
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
@@ -453,7 +462,7 @@ router.post('/', async (req: Request, res: Response) => {
           purchase_price: storageData.PurchasePrice ? toDecimal(storageData.PurchasePrice) : null,
           // Mortgage details
           mortgage_interest_type: toString(storageData.MortgageInterestType),
-          loan_repayment_type: toString(storageData.LoanRepaymentType),
+          loan_repayment_type: normalizeLoanRepaymentTypeForSupabase(storageData.LoanRepaymentType),
           fixed_rate_term: toString(storageData.FixedRateTerm),
           loan_completion_type: toString(storageData.LoanCompletionType),
           time_left_on_lease: toString(storageData.TimeLeftOnLease),
@@ -535,10 +544,12 @@ router.post('/', async (req: Request, res: Response) => {
           try {
             // Prepare payload with all form data plus id and lead_status from Supabase
             // Use stored record's lead_status, fallback to formData's lead_status
+            // Override loan_repayment_type with original value (Capital&Interest) for GHL
             const ghlPayload = {
               ...formData,
               id: storedRecord.id,
-              lead_status: storedRecord.lead_status || formData.lead_status
+              lead_status: storedRecord.lead_status || formData.lead_status,
+              loan_repayment_type: toString(storageData.LoanRepaymentType) // Use original value for GHL
             };
             
             console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
