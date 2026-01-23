@@ -29,13 +29,10 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyLocation,
       PurchasePrice,
       PurchaseCosts,
-      GDV,                        // decimal - Gross Development Value
       EstimatedEndValueOfProperty,
-      EstimatedSpending,
       CurrentValue,
       OwnOrPurchase,
       OriginalPurchaseDate,
-      LandTotalOtherCosts,
       LandOrProperty,
       PlanningPermissionType,
       PropertyClass,
@@ -160,11 +157,9 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PurchasePrice: toDecimal(PurchasePrice),
       PurchaseCosts: toDecimal(PurchaseCosts),
       EstimatedEndValueOfProperty: toDecimal(EstimatedEndValueOfProperty),
-      EstimatedSpending: toDecimal(EstimatedSpending),
       CurrentValue: toDecimal(CurrentValue),
       OwnOrPurchase: normalizedOwnOrPurchase,
       OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
-      LandTotalOtherCosts: toDecimal(LandTotalOtherCosts),
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
       PlanningPermissionType: toString(PlanningPermissionType),
       PropertyClass: toString(PropertyClass),
@@ -243,13 +238,10 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PropertyLocation: PropertyLocation,
       PurchasePrice: PurchasePrice,
       PurchaseCosts: PurchaseCosts,
-      GDV: GDV,
       EstimatedEndValueOfProperty: EstimatedEndValueOfProperty,
-      EstimatedSpending: EstimatedSpending,
       CurrentValue: CurrentValue,
       OwnOrPurchase: OwnOrPurchase,
       OriginalPurchaseDate: OriginalPurchaseDate,
-      LandTotalOtherCosts: LandTotalOtherCosts,
       LandOrProperty: LandOrProperty,
       PlanningPermissionType: PlanningPermissionType,
       PropertyClass: PropertyClass,
@@ -412,14 +404,11 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           current_value: toDecimal(storageData.CurrentValue),
           purchase_price: toDecimal(storageData.PurchasePrice),
           purchase_costs: toDecimal(storageData.PurchaseCosts),
-          gdv: toDecimal(storageData.GDV),
           // Additional fields for pre-construction use case
           estimated_end_value: toDecimal(storageData.EstimatedEndValueOfProperty),
-          estimated_spending: toDecimal(storageData.EstimatedSpending),
           original_purchase_date: storageData.OriginalPurchaseDate
             ? new Date(storageData.OriginalPurchaseDate).toISOString() 
             : null,
-          land_total_other_costs: toDecimal(storageData.LandTotalOtherCosts),
           planning_permission_type: toString(storageData.PlanningPermissionType),
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
@@ -636,6 +625,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       OriginalPurchaseDate,
       LandTotalOtherCosts,
       LandOrProperty,
+      PlanningPermissionType,
       PropertyClass,
       LoanTerm,
       NetLoanRequired,
@@ -764,6 +754,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
       LandTotalOtherCosts: toDecimal(LandTotalOtherCosts),
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
+      PlanningPermissionType: toString(PlanningPermissionType),
       PropertyClass: toString(PropertyClass),
       LoanTerm: toInt(LoanTerm),
       NetLoanRequired: toDecimal(NetLoanRequired),
@@ -848,6 +839,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       OriginalPurchaseDate: OriginalPurchaseDate,
       LandTotalOtherCosts: LandTotalOtherCosts,
       LandOrProperty: LandOrProperty,
+      PlanningPermissionType: PlanningPermissionType,
       PropertyClass: PropertyClass,
       LoanTerm: LoanTerm,
       NetLoanRequired: NetLoanRequired,
@@ -1016,6 +1008,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
             ? new Date(storageData.OriginalPurchaseDate).toISOString() 
             : null,
           land_total_other_costs: toDecimal(storageData.LandTotalOtherCosts),
+          planning_permission_type: toString(storageData.PlanningPermissionType),
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
@@ -1745,6 +1738,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       CurrentValue,
       OwnOrPurchase,
       LandOrProperty,
+      PlanningPermissionType,
       OriginalPurchaseDate,
       PropertyClass,
       RefurbishmentLevel,
@@ -1896,6 +1890,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       CurrentValue: toDecimal(CurrentValue),
       OwnOrPurchase: normalizedOwnOrPurchase,
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
+      PlanningPermissionType: toString(PlanningPermissionType),
       OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string - always required
       PropertyClass: toString(PropertyClass),
       RefurbishmentLevel: normalizeRefurbishmentLevel(RefurbishmentLevel),
@@ -2002,6 +1997,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       CurrentValue: CurrentValue,
       OwnOrPurchase: OwnOrPurchase,
       LandOrProperty: LandOrProperty,
+      PlanningPermissionType: PlanningPermissionType,
       OriginalPurchaseDate: OriginalPurchaseDate,
       PropertyClass: PropertyClass,
       RefurbishmentLevel: RefurbishmentLevel,
@@ -2190,6 +2186,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           original_purchase_date: storageData.OriginalPurchaseDate 
             ? new Date(storageData.OriginalPurchaseDate).toISOString() 
             : null,
+          planning_permission_type: toString(storageData.PlanningPermissionType),
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
