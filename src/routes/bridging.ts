@@ -729,14 +729,8 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
     const externalRequestRefValue = ExternalRequestRef ? String(ExternalRequestRef).trim() : '';
     const externalSearchRefValue = ExternalSearchRef ? String(ExternalSearchRef).trim() : '';
 
-    // Handle OriginalPurchaseDate - Brickflow requires a date for both Own and purchasing
+    // Handle OriginalPurchaseDate - Not included in Brickflow payload for purchase-refinance use case
     const normalizedOwnOrPurchase = normalizeOwnOrPurchase(OwnOrPurchase);
-    let finalOriginalPurchaseDate = toString(OriginalPurchaseDate);
-    
-    // If date is null, use current date (Brickflow API requirement for both Own and purchasing)
-    if (!finalOriginalPurchaseDate) {
-      finalOriginalPurchaseDate = new Date().toISOString();
-    }
 
     const brickflowRequestBody = {
       ExternalRequestRef: externalRequestRefValue,
@@ -747,7 +741,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       EstimatedEndValueOfProperty: toDecimal(EstimatedEndValueOfProperty),
       CurrentValue: toDecimal(CurrentValue),
       OwnOrPurchase: normalizedOwnOrPurchase,
-      OriginalPurchaseDate: finalOriginalPurchaseDate, // ISO 8601 string
+      // OriginalPurchaseDate is not included for purchase-refinance use case
       LandOrProperty: normalizeLandOrProperty(LandOrProperty),
       PlanningPermissionType: toString(PlanningPermissionType),
       PropertyClass: toString(PropertyClass),
