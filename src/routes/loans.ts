@@ -822,6 +822,7 @@ router.get('/search-results/:searchId/:formType/counts', async (req: Request, re
       .single();
 
     // If not found by foreign key, try fallback to external_request_ref
+    // Use the same logic as search results endpoint - get the most recent one if multiple exist
     let loanSearchFinal: { id: string; external_request_ref: string | null } | null = loanSearch;
     if (loanSearchError || !loanSearch) {
       console.log('⚠️ Loan search not found by foreign key, trying external_request_ref');
@@ -830,7 +831,9 @@ router.get('/search-results/:searchId/:formType/counts', async (req: Request, re
         .select('id, external_request_ref')
         .eq('external_request_ref', searchRecord.external_request_ref)
         .eq('user_id', user.id)
-        .single();
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
       
       if (loanSearchByRefError || !loanSearchByRef) {
         console.log('⚠️ No loan search found for this application');
@@ -967,12 +970,14 @@ router.get('/search-results/:searchId/:formType', async (req: Request, res: Resp
       });
     }
 
-    // First, get the search record to find the search_id
+    // First, get the search record (finance application) to find the search_id
+    // Filter by user_id to ensure it belongs to the signed-in user
     const formTableName = `${formType}_finance_applications`;
     const { data: searchRecord, error: searchError } = await supabaseService
       .from(formTableName)
       .select('id, external_request_ref')
       .eq('id', searchId)
+      .eq('user_id', user.id)
       .single();
 
     if (searchError || !searchRecord) {
@@ -983,15 +988,46 @@ router.get('/search-results/:searchId/:formType', async (req: Request, res: Resp
       });
     }
 
-    // Now find the loan search record using external_request_ref
+    // Determine the foreign key column name based on form type
+    const financeIdColumn = `${formType}_finance_id`;
+
+    // Now find the loan search record using the foreign key relationship
+    // Filter by user_id to ensure it belongs to the signed-in user
     const loanSearchTableName = `${formType}_loan_searches`;
     const { data: loanSearch, error: loanSearchError } = await supabaseService
       .from(loanSearchTableName)
       .select('id, external_request_ref')
-      .eq('external_request_ref', searchRecord.external_request_ref)
+      .eq(financeIdColumn, searchRecord.id)
+      .eq('user_id', user.id)
       .single();
 
+    // If not found by foreign key, try fallback to external_request_ref
+    // Use the same logic as counts endpoint - get the most recent one if multiple exist
+    let loanSearchFinal: { id: string; external_request_ref: string | null } | null = loanSearch;
     if (loanSearchError || !loanSearch) {
+      console.log('⚠️ Loan search not found by foreign key, trying external_request_ref');
+      const { data: loanSearchByRef, error: loanSearchByRefError } = await supabaseService
+        .from(loanSearchTableName)
+        .select('id, external_request_ref')
+        .eq('external_request_ref', searchRecord.external_request_ref)
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      
+      if (loanSearchByRefError || !loanSearchByRef) {
+        console.log('⚠️ No loan search found for this application');
+        return res.status(200).json({
+          success: true,
+          results: [],
+          hasMore: false
+        });
+      }
+      loanSearchFinal = loanSearchByRef;
+    }
+
+    // Ensure we have a valid loan search before proceeding
+    if (!loanSearchFinal) {
       console.log('⚠️ No loan search found for this application');
       return res.status(200).json({
         success: true,
@@ -1001,10 +1037,12 @@ router.get('/search-results/:searchId/:formType', async (req: Request, res: Resp
     }
 
     // Build query with pagination
+    // Filter by both search_id AND user_id to match the counts endpoint logic exactly
     let query = supabaseService
       .from(tableName)
       .select('*', { count: 'exact' })
-      .eq('search_id', loanSearch.id)
+      .eq('search_id', loanSearchFinal.id)
+      .eq('user_id', user.id)
       .order('result_order', { ascending: true });
 
     // Filter by lender type if specified
@@ -1012,7 +1050,8 @@ router.get('/search-results/:searchId/:formType', async (req: Request, res: Resp
       if (lenderType === 'Bank') {
         // For Bank, get all records that are not Non-Bank
         // This handles cases where Bank records have lender_name as 'Bank', NULL, or actual bank names
-        query = query.neq('lender_name', 'Non-Bank');
+        // Use .or() to explicitly include NULL values (which .neq() excludes)
+        query = query.or('lender_name.is.null,lender_name.neq.Non-Bank');
       } else {
         // For Non-Bank, use exact match
         query = query.eq('lender_name', lenderType);
@@ -2324,7 +2363,7 @@ router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Resp
     // Fetch bridging finance application data with all cost fields needed for profit calculation
     const { data: bridgingApp, error: bridgingError } = await supabaseService
       .from('bridging_finance_applications')
-      .select('purchase_price, gdv, estimated_spending, use_case, purchase_costs, land_total_other_costs, build_refurbishment_costs, current_value, net_loan_required, max_loan_available, estimated_end_value')
+      .select('purchase_price, gdv, use_case, purchase_costs, build_refurbishment_costs, current_value, net_loan_required, max_loan_available, estimated_end_value')
       .eq('id', searchId)
       .single();
 
@@ -2343,10 +2382,8 @@ router.get('/bridging-deal-essentials/:searchId', async (req: Request, res: Resp
       data: {
         purchase_price: bridgingApp.purchase_price,
         gdv: bridgingApp.gdv,
-        estimated_spending: bridgingApp.estimated_spending,
         use_case: bridgingApp.use_case,
         purchase_costs: bridgingApp.purchase_costs,
-        land_total_other_costs: bridgingApp.land_total_other_costs,
         build_refurbishment_costs: bridgingApp.build_refurbishment_costs,
         current_value: bridgingApp.current_value,
         net_loan_required: bridgingApp.net_loan_required,
