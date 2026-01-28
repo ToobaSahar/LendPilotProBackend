@@ -422,7 +422,7 @@ async function fetchUserSearchesOptimized(
   loanType: 'development' | 'bridging' | 'commercial',
   userId: string,
   normalizedEmail: string
-): Promise<Array<{ id: string; searchNumber: number; createdAt: string; projectName: string | null; propertyLocation: string | null }>> {
+): Promise<Array<{ id: string; searchNumber: number; createdAt: string; projectName: string | null; propertyLocation: string | null; resultsCount: number | null }>> {
   const financeTable = `${loanType}_finance_applications`;
   const loanSearchesTable = `${loanType}_loan_searches`;
   const loanResultsTable = `${loanType}_loan_results`;
@@ -489,7 +489,7 @@ async function fetchUserSearchesOptimized(
   
   const { data: loanSearches, error: loanSearchesError } = await supabaseService
     .from(loanSearchesTable)
-    .select('id, external_request_ref')
+    .select('id, external_request_ref, results_count')
     .in('external_request_ref', externalRefs);
 
   if (loanSearchesError) {
@@ -497,16 +497,19 @@ async function fetchUserSearchesOptimized(
     return [];
   }
 
-  // Create a map of external_request_ref -> loan_search_id
-  const loanSearchMap = new Map<string, string>();
+  // Create a map of external_request_ref -> { loan_search_id, results_count }
+  const loanSearchMap = new Map<string, { id: string; resultsCount: number | null }>();
   (loanSearches || []).forEach(ls => {
     if (ls.external_request_ref && ls.id) {
-      loanSearchMap.set(ls.external_request_ref, ls.id);
+      loanSearchMap.set(ls.external_request_ref, {
+        id: ls.id,
+        resultsCount: (ls as any).results_count || null
+      });
     }
   });
 
   // Step 3: Batch check all results at once using .in() with all search_ids
-  const searchIds = Array.from(loanSearchMap.values());
+  const searchIds = Array.from(loanSearchMap.values()).map(item => item.id);
   
   if (searchIds.length === 0) {
     return [];
@@ -534,16 +537,20 @@ async function fetchUserSearchesOptimized(
   // Step 4: Filter applications to only include those with loan results
   const searchesWithResults = applications
     .filter(app => {
-      const loanSearchId = loanSearchMap.get(app.external_request_ref);
-      return loanSearchId && searchIdsWithResults.has(loanSearchId);
+      const loanSearch = loanSearchMap.get(app.external_request_ref);
+      return loanSearch && searchIdsWithResults.has(loanSearch.id);
     })
-    .map(app => ({
-      id: app.id,
-      searchNumber: app.search_number,
-      createdAt: app.created_at,
-      projectName: app.project_name || null,
-      propertyLocation: (app as any).property_location || null
-    }));
+    .map(app => {
+      const loanSearch = loanSearchMap.get(app.external_request_ref);
+      return {
+        id: app.id,
+        searchNumber: app.search_number,
+        createdAt: app.created_at,
+        projectName: app.project_name || null,
+        propertyLocation: (app as any).property_location || null,
+        resultsCount: loanSearch?.resultsCount || null
+      };
+    });
 
   return searchesWithResults;
 }
