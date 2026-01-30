@@ -56,8 +56,9 @@ router.post('/', async (req: Request, res: Response) => {
       PropertyViewed,             // string - 'yes' or 'no'
       AlreadyOwnProperty,         // string - 'yes' or 'no'
       PurchasePriceAgreed,        // string - 'yes' or 'no'
+      OwnerOrInvestment,         // string - 'owner-occupied' or 'investment'
       LandOrProperty,             // string - Land or Property field
-      LoanTerm,                   // number/string - Loan Term in months
+      LoanTerm = null,            // number/string - Loan Term in months (optional - removed from commercial form)
       GDV,                        // decimal - Gross Development Value
       SourcePage = 'home',        // string - source page identifier for GHL webhook routing
       UserId = null  // User ID from logged in user (optional, defaults to null)
@@ -161,14 +162,15 @@ router.post('/', async (req: Request, res: Response) => {
       ...(normalizedOwnOrPurchase === 'purchasing' && PurchasePrice !== undefined && PurchasePrice !== null && { PurchasePrice: toDecimal(PurchasePrice) }),
       MortgageInterestType: toString(MortgageInterestType) || 'Fixed',
       LandOrProperty: normalizeLandOrProperty(LandOrProperty) || 'Property',
-      LoanTerm: toInt(LoanTerm),
+      LoanTerm: (LoanTerm != null && LoanTerm !== '') ? toInt(LoanTerm) : 0,
       LoanRepaymentType: toString(LoanRepaymentType) || 'InterestOnly',
       FixedRateTerm: toString(FixedRateTerm) || 'FiveYear',
       LoanCompletionType: toString(LoanCompletionType) || 'AsSoonAsPossible',
       TimeLeftOnLease: toString(TimeLeftOnLease) || 'MoreThanThreeYears',
       MortgageTerm: toInt(MortgageTerm),
       NetLoanRequired: toDecimal(NetLoanRequired),
-      MaxLoanRequired: toBool(MaxLoanRequired)
+      MaxLoanRequired: toBool(MaxLoanRequired),
+      OwnerOrInvestment: toString(OwnerOrInvestment) || 'investment'
     };
 
     console.log('📤 Calling Brickflow Commercial API with data:', JSON.stringify(brickflowRequestBody, null, 2));
@@ -293,6 +295,7 @@ router.post('/', async (req: Request, res: Response) => {
       PropertyViewed: PropertyViewed,
       AlreadyOwnProperty: AlreadyOwnProperty,
       PurchasePriceAgreed: PurchasePriceAgreed,
+      OwnerOrInvestment: OwnerOrInvestment,
       LandOrProperty: LandOrProperty,
       LoanTerm: LoanTerm,
       GDV: GDV,
@@ -477,6 +480,7 @@ router.post('/', async (req: Request, res: Response) => {
           property_viewed: normalizeYesNo(storageData.PropertyViewed),
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
           purchase_price_agreed: normalizeYesNo(storageData.PurchasePriceAgreed),
+          owner_or_investment: toString(storageData.OwnerOrInvestment),
           // Land or Property and Loan Term fields
           land_or_property: normalizeLandOrPropertyForDB(storageData.LandOrProperty),
           loan_term: (storageData.LoanTerm !== null && storageData.LoanTerm !== undefined && storageData.LoanTerm !== '') 
