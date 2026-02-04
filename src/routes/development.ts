@@ -221,7 +221,8 @@ router.post('/search', async (req: Request, res: Response) => {
       OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),      // string - must be "Own" or "purchasing"
       LoanTerm: toInt(LoanTerm),                                  // int
       MaxLoanRequired: toBool(MaxLoanRequired),                   // bool
-      NetLoanRequired: toDecimal(NetLoanRequired)                // decimal
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),  // only when Max. loan is not "yes"
+      AdditionalOngoingCosts: toDecimal(ProfessionalCostsFees)   // decimal - professional costs and fees
     };
 
     // Log the exact request body that will be sent
@@ -525,12 +526,13 @@ router.post('/search', async (req: Request, res: Response) => {
           calculated_contingency_value: toDecimal(storageData.CalculatedContingencyValue),
           total_build_cost: toDecimal(storageData.TotalBuildCost),
           professional_costs_fees: toDecimal(storageData.ProfessionalCostsFees),
+          additional_ongoing_costs: toDecimal(storageData.ProfessionalCostsFees),
           // Build details
           build_term: toInt(storageData.BuildTerm),
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_required: toBool(storageData.MaxLoanRequired),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           // Project readiness
           property_viewed: normalizeYesNo(storageData.PropertyViewed),
           already_own_property: normalizeYesNo(storageData.AlreadyOwnProperty),
@@ -635,7 +637,8 @@ router.post('/search', async (req: Request, res: Response) => {
                 const ghlPayload = {
                   ...formData,
                   id: storedRecord.id,
-                  lead_status: storedRecord.lead_status || formData.lead_status
+                  lead_status: storedRecord.lead_status || formData.lead_status,
+                  AdditionalOngoingCosts: toDecimal(storageData.ProfessionalCostsFees)
                 };
                 
                 console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);

@@ -168,7 +168,7 @@ router.post('/', async (req: Request, res: Response) => {
       LoanCompletionType: toString(LoanCompletionType) || 'AsSoonAsPossible',
       TimeLeftOnLease: toString(TimeLeftOnLease) || 'MoreThanThreeYears',
       MortgageTerm: toInt(MortgageTerm),
-      NetLoanRequired: toDecimal(NetLoanRequired),
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),
       MaxLoanRequired: toBool(MaxLoanRequired),
       OwnerOrInvestment: toString(OwnerOrInvestment) || 'investment'
     };
@@ -410,10 +410,10 @@ router.post('/', async (req: Request, res: Response) => {
         };
 
         // Calculate lead status before creating formData object
-        // Use normalized values to ensure correct matching
+        // Use normalized values to ensure correct matching (when Max. loan is yes, NetLoanRequired is not sent - use 0)
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
         const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        const normalizedNetLoanRequired = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
         
         // Debug logging to see what values are being used
         console.log('🔍 Lead status calculation inputs:', {
@@ -470,7 +470,7 @@ router.post('/', async (req: Request, res: Response) => {
           loan_completion_type: toString(storageData.LoanCompletionType),
           time_left_on_lease: toString(storageData.TimeLeftOnLease),
           mortgage_term: toInt(storageData.MortgageTerm),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           max_loan_available: toBool(storageData.MaxLoanRequired),
           // New project readiness fields
           has_property_deal: normalizeHasPropertyDeal(storageData.HasPropertyDeal),
@@ -631,5 +631,6 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 export default router;
+
 
 

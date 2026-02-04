@@ -166,7 +166,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
       PlanningPermissionType: toString(PlanningPermissionType),
       PropertyClass: toString(PropertyClass),
       LoanTerm: toInt(LoanTerm),
-      NetLoanRequired: toDecimal(NetLoanRequired),
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),
       MaxLoanRequired: toBool(MaxLoanRequired)
     };
 
@@ -369,7 +369,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
         // Calculate normalized values for lead status calculation
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
         const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        const normalizedNetLoanRequired = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
         
         // Debug logging to see what values are being used for lead status calculation
         console.log('🔍 Lead status calculation inputs (pre-construction):', {
@@ -417,7 +417,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
@@ -432,7 +432,7 @@ router.post('/pre-construction', async (req: Request, res: Response) => {
           lead_status: (() => {
             const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
             const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            const netLoanRequiredValue = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
             
             const calculatedStatus = calculateLeadStatus(
               normalizedHasPropertyDeal,
@@ -750,7 +750,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
       PlanningPermissionType: toString(PlanningPermissionType),
       PropertyClass: toString(PropertyClass),
       LoanTerm: toInt(LoanTerm),
-      NetLoanRequired: toDecimal(NetLoanRequired),
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),
       MaxLoanRequired: toBool(MaxLoanRequired)
     };
 
@@ -952,7 +952,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
         // Calculate normalized values for lead status calculation
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
         const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        const normalizedNetLoanRequired = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
         
         // Debug logging to see what values are being used for lead status calculation
         console.log('🔍 Lead status calculation inputs (pre-construction):', {
@@ -999,7 +999,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
@@ -1014,7 +1014,7 @@ router.post('/purchase-refinance', async (req: Request, res: Response) => {
           lead_status: (() => {
             const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
             const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            const netLoanRequiredValue = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
             
             const calculatedStatus = calculateLeadStatus(
               normalizedHasPropertyDeal,
@@ -1298,7 +1298,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
       CurrentValue: toDecimal(CurrentValue),
       PropertyClass: toString(PropertyClass),
       LoanTerm: toInt(LoanTerm),
-      NetLoanRequired: toDecimal(NetLoanRequired),
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),
       MaxLoanRequired: toBool(MaxLoanRequired),
       RefinancedUnits: toInt(RefinancedUnits)
     };
@@ -1479,7 +1479,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
         // Calculate normalized values for lead status calculation
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
         const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        const normalizedNetLoanRequired = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
         
         // Debug logging to see what values are being used for lead status calculation
         console.log('🔍 Lead status calculation inputs (pre-construction):', {
@@ -1518,7 +1518,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
@@ -1535,7 +1535,7 @@ router.post('/developer-exit', async (req: Request, res: Response) => {
           lead_status: (() => {
             const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
             const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            const netLoanRequiredValue = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
             
             const calculatedStatus = calculateLeadStatus(
               normalizedHasPropertyDeal,
@@ -1880,7 +1880,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
       PurchaseCosts: toDecimal(PurchaseCosts),
       EstimatedEndValueOfProperty: toDecimal(EstimatedEndValueOfProperty),
       LoanTerm: toInt(LoanTerm),
-      NetLoanRequired: toDecimal(NetLoanRequired),
+      ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),
       MaxLoanRequired: toBool(MaxLoanRequired)
     };
 
@@ -2120,7 +2120,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
         // Calculate normalized values for lead status calculation
         const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
         const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-        const normalizedNetLoanRequired = toDecimal(storageData.NetLoanRequired);
+        const normalizedNetLoanRequired = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
         
         // Debug logging to see what values are being used for lead status calculation
         console.log('🔍 Lead status calculation inputs (pre-construction):', {
@@ -2171,7 +2171,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           // Loan requirements
           loan_term: toInt(storageData.LoanTerm),
           max_loan_available: toBool(storageData.MaxLoanRequired),
-          net_loan_required: toDecimal(storageData.NetLoanRequired),
+          net_loan_required: toBool(storageData.MaxLoanRequired) ? null : toDecimal(storageData.NetLoanRequired),
           // New project readiness fields
           has_property_deal: normalizedHasPropertyDeal,
           target_timeframe: normalizedTargetTimeframe,
@@ -2191,7 +2191,7 @@ router.post('/refurbishment', async (req: Request, res: Response) => {
           lead_status: (() => {
             const normalizedHasPropertyDeal = normalizeHasPropertyDeal(storageData.HasPropertyDeal);
             const normalizedTargetTimeframe = toString(storageData.TargetTimeframe);
-            const netLoanRequiredValue = toDecimal(storageData.NetLoanRequired);
+            const netLoanRequiredValue = toBool(storageData.MaxLoanRequired) ? 0 : toDecimal(storageData.NetLoanRequired);
             
             const calculatedStatus = calculateLeadStatus(
               normalizedHasPropertyDeal,
