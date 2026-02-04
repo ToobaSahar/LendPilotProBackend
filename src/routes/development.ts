@@ -26,7 +26,8 @@ router.post('/search', async (req: Request, res: Response) => {
     const {
       ExternalRequestRef,       // string - required by API for tracking
       ExternalSearchRef,        // string - required by API for tracking
-      PurchasePrice,           // decimal - from "Purchase Price"
+      PurchasePrice,           // decimal - from "Purchase Price" or "Current Value"
+      CurrentValue,            // decimal - from "Current Value" (when Own is selected)
       PurchaseCosts,            // decimal - from "Purchase Costs"
       OwnOrPurchase,            // string - from "Own or Purchase"
       BuildCost,                 // decimal - from "Build Cost"
@@ -60,13 +61,29 @@ router.post('/search', async (req: Request, res: Response) => {
     } = req.body;
 
     // Validate required fields - check for actual values, not just truthy
-    const validateNumeric = (value: any, fieldName: string) => {
-      if (!value || value === '0' || value === '') {
-        return { valid: false, error: `${fieldName} is required and must be greater than 0` };
+    const validateNumeric = (value: any, fieldName: string, allowZero: boolean = false) => {
+      // Check if value is null, undefined, or empty string
+      // When allowZero is true, we need to explicitly check for null/undefined/empty string, not use !value (which would reject 0)
+      if (allowZero) {
+        // For allowZero, check explicitly for null, undefined, or empty string
+        if (value === null || value === undefined || value === '') {
+          return { valid: false, error: `${fieldName} is required` };
+        }
+      } else {
+        // For non-allowZero, reject null, undefined, empty string, 0, and '0'
+        if (!value || value === '0' || value === '') {
+          return { valid: false, error: `${fieldName} is required and must be greater than 0` };
+        }
       }
       const num = parseFloat(value.toString().replace(/,/g, ''));
-      if (isNaN(num) || num <= 0) {
-        return { valid: false, error: `${fieldName} must be a valid number greater than 0` };
+      if (isNaN(num)) {
+        return { valid: false, error: `${fieldName} must be a valid number${allowZero ? '' : ' greater than 0'}` };
+      }
+      if (!allowZero && num <= 0) {
+        return { valid: false, error: `${fieldName} must be greater than 0` };
+      }
+      if (allowZero && num < 0) {
+        return { valid: false, error: `${fieldName} must be 0 or greater` };
       }
       return { valid: true };
     };
@@ -83,10 +100,18 @@ router.post('/search', async (req: Request, res: Response) => {
     };
 
     // Validate all required fields with proper types
+    // PurchaseCosts is allowed to be 0, other fields must be greater than 0
+    // PurchasePrice or CurrentValue is required based on OwnOrPurchase
+    const normalizedOwnOrPurchase = OwnOrPurchase ? String(OwnOrPurchase).trim() : '';
+    const isOwn = normalizedOwnOrPurchase.toLowerCase() === 'own';
+    
     const validations = [
-      validateNumeric(PurchasePrice, 'PurchasePrice'),
+      // Validate PurchasePrice or CurrentValue based on OwnOrPurchase
+      isOwn 
+        ? validateNumeric(CurrentValue, 'CurrentValue')
+        : validateNumeric(PurchasePrice, 'PurchasePrice'),
       validateNumeric(BuildCost, 'BuildCost'),
-      validateNumeric(PurchaseCosts, 'PurchaseCosts'),
+      validateNumeric(PurchaseCosts, 'PurchaseCosts', true), // Allow 0 for PurchaseCosts
       validateNumeric(GDV, 'GDV'),
       validateInteger(BuildTerm, 'BuildTerm'),
       validateInteger(LoanTerm, 'LoanTerm')
@@ -197,6 +222,18 @@ router.post('/search', async (req: Request, res: Response) => {
       return null;
     };
 
+    // Normalize PropertyLocation for Brickflow API - remove spaces (e.g., "Northern Ireland" -> "NorthernIreland", "South East" -> "SouthEast")
+    const normalizePropertyLocationForBrickflow = (value: any): string | null => {
+      if (value === null || value === undefined || value === '') return null;
+      // Convert to string and trim, then remove ALL spaces (including multiple spaces, tabs, etc.)
+      const normalized = String(value).trim();
+      // Remove all whitespace characters (spaces, tabs, newlines, etc.)
+      const result = normalized.replace(/\s+/g, '');
+      // Always log the original and normalized value for debugging
+      console.log(`🔄 PropertyLocation normalization - Original: "${normalized}" -> Normalized: "${result}"`);
+      return result;
+    };
+
     // Build request body with ALL required fields including ExternalRequestRef and ExternalSearchRef
     // IMPORTANT: Field order matches Postman request exactly - some APIs are sensitive to field order
     // Ensure ExternalRequestRef and ExternalSearchRef are non-empty strings
@@ -208,14 +245,14 @@ router.post('/search', async (req: Request, res: Response) => {
       console.warn('⚠️ ExternalRequestRef or ExternalSearchRef is empty - API may reject request');
     }
     
-    const brickflowRequestBody = {
+    // Build Brickflow request body - conditionally include CurrentValue or PurchasePrice based on OwnOrPurchase
+    const brickflowRequestBody: any = {
       ExternalRequestRef: externalRequestRefValue,        // string - REQUIRED by API (non-empty)
       ExternalSearchRef: externalSearchRefValue,         // string - REQUIRED by API (non-empty)
-      PurchasePrice: toDecimal(PurchasePrice),                   // decimal
       BuildCost: toDecimal(BuildCost),                            // decimal
       PurchaseCosts: toDecimal(PurchaseCosts),                   // decimal
-      PropertyLocation: toString(PropertyLocation),               // string (required by API)
-      PropertyClass: toString(PropertyClass),                     // string (required by API)
+      PropertyLocation: normalizePropertyLocationForBrickflow(PropertyLocation),  // string (required by API) - spaces removed for Brickflow
+      PropertyClass: toString(PropertyClass),                     // string (required by API) - original value with spaces preserved
       GDV: toDecimal(GDV),                                        // decimal
       BuildTerm: toInt(BuildTerm),                               // int
       OwnOrPurchase: normalizeOwnOrPurchase(OwnOrPurchase),      // string - must be "Own" or "purchasing"
@@ -224,11 +261,20 @@ router.post('/search', async (req: Request, res: Response) => {
       ...(!toBool(MaxLoanRequired) && { NetLoanRequired: toDecimal(NetLoanRequired ?? 0) }),  // only when Max. loan is not "yes"
       AdditionalOngoingCosts: toDecimal(ProfessionalCostsFees)   // decimal - professional costs and fees
     };
+    
+    // Conditionally add CurrentValue or PurchasePrice based on OwnOrPurchase
+    if (isOwn) {
+      brickflowRequestBody.CurrentValue = toDecimal(CurrentValue);  // Send CurrentValue when Own is selected
+    } else {
+      brickflowRequestBody.PurchasePrice = toDecimal(PurchasePrice);  // Send PurchasePrice when Purchasing is selected
+    }
 
     // Log the exact request body that will be sent
     const requestBodyString = JSON.stringify(brickflowRequestBody);
     console.log('📤 Calling Brickflow API with data:', JSON.stringify(brickflowRequestBody, null, 2));
     console.log('📤 Request body string (exact):', requestBodyString);
+    console.log('📤 PropertyLocation value in Brickflow payload (spaces removed):', brickflowRequestBody.PropertyLocation);
+    console.log('📤 PropertyClass value in Brickflow payload (original value):', brickflowRequestBody.PropertyClass);
     console.log('📤 Request details:', {
       method: 'PUT',
       url: 'https://app.brickflow.com/api/external/v1/development',
@@ -416,6 +462,7 @@ router.post('/search', async (req: Request, res: Response) => {
       externalRequestRefValue: externalRequestRefValue,
       externalSearchRefValue: externalSearchRefValue,
       PurchasePrice: PurchasePrice,
+      CurrentValue: CurrentValue,
       BuildCost: BuildCost,
       PurchaseCosts: PurchaseCosts,
       PropertyLocation: PropertyLocation,
@@ -518,6 +565,7 @@ router.post('/search', async (req: Request, res: Response) => {
           own_or_purchase: normalizeOwnOrPurchase(storageData.OwnOrPurchase),
           // Financial details
           purchase_price: toDecimal(storageData.PurchasePrice),
+          current_value: storageData.CurrentValue ? toDecimal(storageData.CurrentValue) : null,
           build_cost: toDecimal(storageData.BuildCost),
           purchase_costs: toDecimal(storageData.PurchaseCosts),
           gdv: toDecimal(storageData.GDV),
@@ -634,12 +682,27 @@ router.post('/search', async (req: Request, res: Response) => {
                 
                 // Include the unique ID and lead_status in the payload along with all existing formData
                 // Use stored record's lead_status, fallback to formData's
-                const ghlPayload = {
+                // Determine if Own or Purchasing based on stored data
+                const ghlOwnOrPurchase = normalizeOwnOrPurchase(storageData.OwnOrPurchase);
+                const ghlIsOwn = ghlOwnOrPurchase.toLowerCase() === 'own';
+                
+                const ghlPayload: any = {
                   ...formData,
                   id: storedRecord.id,
                   lead_status: storedRecord.lead_status || formData.lead_status,
                   AdditionalOngoingCosts: toDecimal(storageData.ProfessionalCostsFees)
                 };
+                
+                // Conditionally add CurrentValue or PurchasePrice based on OwnOrPurchase
+                if (ghlIsOwn) {
+                  ghlPayload.CurrentValue = storageData.CurrentValue ? toDecimal(storageData.CurrentValue) : null;
+                  // Remove PurchasePrice if it exists in formData
+                  delete ghlPayload.PurchasePrice;
+                } else {
+                  ghlPayload.PurchasePrice = storageData.PurchasePrice ? toDecimal(storageData.PurchasePrice) : null;
+                  // Remove CurrentValue if it exists in formData
+                  delete ghlPayload.CurrentValue;
+                }
                 
                 console.log('📤 Lead status in GHL payload:', ghlPayload.lead_status);
                 
